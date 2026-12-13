@@ -12,10 +12,8 @@ jobs:
         name: Validate PR Title
         continue-on-error: false
         with:
-          regex: '\w+(\(\w+\))?:( [\w\.,]+)+( \(\w+ #\d+\))?' # Regex: "Prefix: message" or "Prefix(scope): message (optional #123)"
-          allowed_prefixes: 'Breaking,Build,Chore,Fix,New,Update,Upgrade,Deps,feat,fix,chore,docs,refactor,test,ci' # title should start with the given prefix
+          regex: '^\S.{2,}$' # כל כותרת, גם בעברית (הבדיקה המקורית קיבלה רק אנגלית בתבנית Prefix: message)
           # disallowed_prefixes: 'feat/,hotfix' # title should not start with the given prefix
-          prefix_case_sensitive: false # title prefix are case insensitive
           # min_length: 5 # Min length of the title
           max_length: 80 # Max length of the title
           github_token: ${{ secrets.GITHUB_TOKEN }} # Default: ${{ github.token }}
@@ -26,19 +24,4 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           message: |
-            Please fix the title of this PR.
-
-            Format: `Prefix: description` (max 80 chars)
-
-            Allowed prefixes: `Breaking`, `Build`, `Chore`, `Fix`, `New`, `Update`, `Upgrade`, `Deps`, `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`
-
-            Examples:
-
-            ```
-            Fix: resolve login issue
-            New: add account toggle feature (fixes #123)
-            feat: improve logging infrastructure
-            feat(logging): add sanitization
-            ```
-
-            See more in `release.config.js`.
+            הכותרת של בקשת המיזוג לא תקינה: צריך לפחות 3 תווים, עד 80 תווים, בלי רווח בהתחלה.
