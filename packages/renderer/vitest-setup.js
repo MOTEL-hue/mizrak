@@ -34,6 +34,8 @@ vi.mock('electron', () => {
     default: {
       ipcRenderer: {
         invoke: invokeSpy,
+        on: () => undefined,
+        removeListener: () => undefined,
       },
     },
   };

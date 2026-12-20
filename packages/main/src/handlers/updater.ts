@@ -16,7 +16,7 @@ export interface UpdateInfo {
 autoUpdater.logger = logger;
 autoUpdater.autoDownload = false;
 // בהתקנת עדכון התוכנה חייבת להיסגר באמת, ולא רק להסתתר ברקע
-autoUpdater.on('before-quit-for-update', setQuitting);
+(autoUpdater as unknown as NodeJS.EventEmitter).on('before-quit-for-update', setQuitting);
 
 // אחוזי ההורדה מוצגים בחלון, כדי שלא יהיה רק סימן מסתובב
 autoUpdater.on('download-progress', (progress) => {

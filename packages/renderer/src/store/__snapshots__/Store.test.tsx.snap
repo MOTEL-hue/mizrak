@@ -25,7 +25,7 @@ exports[`Store > Properties and getters > exporters 1`] = `
   {
     "active": false,
     "companyId": "json",
-    "displayName": "Json",
+    "displayName": "קובץ נתונים",
     "id": "json",
     "logo": "/src/assets/exporters/json.jpeg",
     "logs": [],
@@ -38,7 +38,7 @@ exports[`Store > Properties and getters > exporters 1`] = `
   {
     "active": true,
     "companyId": "ynab",
-    "displayName": "Ynab",
+    "displayName": "יינאב",
     "id": "ynab",
     "logo": "/src/assets/exporters/ynab.jpeg",
     "logs": [],
@@ -58,7 +58,7 @@ exports[`Store > Properties and getters > exporters 1`] = `
   {
     "active": false,
     "companyId": "googleSheets",
-    "displayName": "Google Sheets",
+    "displayName": "גיליון גוגל",
     "id": "googleSheets",
     "logo": "/src/assets/exporters/sheets.png",
     "logs": [],

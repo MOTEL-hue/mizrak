@@ -34,7 +34,7 @@ app.disableHardwareAcceleration();
 
 // יציאה אמיתית (מהסמל, או כיבוי המחשב) לא נחסמת על ידי הסתרת החלון
 app.on('before-quit', setQuitting);
-app.on('session-end', setQuitting);
+(app as unknown as NodeJS.EventEmitter).on('session-end', setQuitting);
 
 /**
  * Shout down background process if all windows was closed

@@ -120,8 +120,9 @@ export const registerHandlers = () => {
         event.reply('scrapingProgress', JSON.stringify({ eventName, eventData }));
       });
       const problems: { name: string; message: string }[] = [];
-      const collect = (data: { vendorId?: string; message: string }) =>
+      const collect = (data: { vendorId?: string; message: string }) => {
         problems.push({ name: displayName(String(data.vendorId ?? '')), message: data.message });
+      };
       eventSubscriber.on(EventNames.IMPORTER_ERROR, collect);
       // ניסיון חוזר או מסייע שהצליח מבטל את השגיאה שדווחה קודם לאותו חשבון
       eventSubscriber.on(EventNames.IMPORTER_END, (data: { vendorId?: string }) => {

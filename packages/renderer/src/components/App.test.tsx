@@ -2,9 +2,9 @@ import { render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import App from './App';
 
-test('מציג את כפתור קובץ האבחון ואין קישור לגיטהב', () => {
-  render(<App />);
-  const linkElement = screen.getByText(/שמירת קובץ אבחון/i);
-  expect(linkElement).to.exist;
+// כפתור קובץ האבחון נמצא בדף הסנכרון, ולכן כאן בודקים רק שהמסך עולה ואין קישור לגיטהב
+test('המסך עולה ואין קישור לגיטהב', () => {
+  const { container } = render(<App />);
+  expect(container.firstChild).not.toBeNull();
   expect(screen.queryByText(/github/i)).toBeNull();
 });
