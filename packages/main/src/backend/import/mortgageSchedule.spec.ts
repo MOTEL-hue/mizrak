@@ -5,7 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { dir } = vi.hoisted(() => ({ dir: `${process.env.TMPDIR ?? '/tmp'}/ms-${process.pid}` }));
 vi.mock('@/app-globals', () => ({ userDataPath: dir }));
 
-import { markMortgageOk, markMortgageTry, setMortgageOverride, setMortgageMode, shouldReadMortgage } from './mortgageSchedule';
+import {
+  markMortgageOk,
+  markMortgageTry,
+  setMortgageOverride,
+  setMortgageMode,
+  shouldReadMortgage,
+} from './mortgageSchedule';
 
 const DAY = 24 * 60 * 60 * 1000;
 

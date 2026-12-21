@@ -3,8 +3,14 @@ import { companyFromHash, mergeStored } from './storeMerge';
 
 describe('mergeStored', () => {
   it('ממזג בלי כפילויות וממיין מהחדש לישן', () => {
-    const a = [{ hash: '1', date: '2026-01-01' }, { hash: '2', date: '2026-02-01' }] as never[];
-    const b = [{ hash: '2', date: '2026-02-01' }, { hash: '3', date: '2026-03-01' }] as never[];
+    const a = [
+      { hash: '1', date: '2026-01-01' },
+      { hash: '2', date: '2026-02-01' },
+    ] as never[];
+    const b = [
+      { hash: '2', date: '2026-02-01' },
+      { hash: '3', date: '2026-03-01' },
+    ] as never[];
     expect(mergeStored(a, b).map((t) => t.hash)).toEqual(['3', '2', '1']);
   });
   it('מזהה חברה לפי המזהה של התנועה', () => {

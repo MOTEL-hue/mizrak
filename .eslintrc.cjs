@@ -19,7 +19,13 @@ module.exports = {
     project: './tsconfig.test.json',
   },
   plugins: ['@typescript-eslint'],
-  ignorePatterns: ['node_modules/**', '**/dist/**'],
+  ignorePatterns: [
+    'node_modules/**',
+    '**/dist/**',
+    // דף התקציב: קבצי דפדפן עצמאיים שמועתקים כמו שהם מאתר התקציב, ולא חלק מקוד התוכנה
+    'packages/renderer/public/**',
+    'scripts/budget-smoke/**',
+  ],
   rules: {
     '@typescript-eslint/no-unused-vars': [
       'error',

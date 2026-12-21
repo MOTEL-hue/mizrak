@@ -52,7 +52,10 @@ const exportTransactions: ExportTransactionsFunction = async ({ transactionsToCr
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   let rules: Record<string, string> = {};
   try {
-    const rulesResponse = await fetch(url.replace(/import$/, 'categories'), { headers, signal: AbortSignal.timeout(20_000) });
+    const rulesResponse = await fetch(url.replace(/import$/, 'categories'), {
+      headers,
+      signal: AbortSignal.timeout(20_000),
+    });
     if (rulesResponse.ok) rules = ((await rulesResponse.json()) as { rules?: Record<string, string> }).rules ?? {};
   } catch {
     // בלי סיווגים עדיין אפשר לשלוח את התנועות
@@ -68,7 +71,9 @@ const exportTransactions: ExportTransactionsFunction = async ({ transactionsToCr
     });
     if (!response.ok) {
       logAppEvent('BUDGET_EXPORT_FAILED', { status: response.status });
-      throw new Error(response.status === 401 ? 'מפתח הגישה לתקציב לא תקין' : `שליחה לתקציב נכשלה (${response.status})`);
+      throw new Error(
+        response.status === 401 ? 'מפתח הגישה לתקציב לא תקין' : `שליחה לתקציב נכשלה (${response.status})`,
+      );
     }
     added += ((await response.json()) as { added?: number }).added ?? 0;
   }

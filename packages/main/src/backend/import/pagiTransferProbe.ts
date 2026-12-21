@@ -53,7 +53,7 @@ async function markTransferLinks(page: Page) {
     const n = await limited(
       frame.evaluate((max) => {
         const links = Array.from(document.querySelectorAll('a')).filter((a) =>
-          /^העברה מהחשבון/.test((a.textContent ?? '').trim()),
+          (a.textContent ?? '').trim().startsWith('העברה מהחשבון'),
         );
         links.slice(0, max).forEach((a, i) => a.setAttribute('data-pagi-transfer', String(i)));
         return Math.min(links.length, max);
@@ -77,7 +77,13 @@ async function readDialog(page: Page): Promise<TransferDetail[]> {
             (c.textContent ?? '').trim(),
           );
           const [iDate, iAmount, iName] = ['תאריך', 'סכום', 'שם'].map((h) => headers.indexOf(h));
-          if (!(headers.includes('מהות העברה') || headers.includes('מהות ההעברה')) || iDate < 0 || iAmount < 0 || iName < 0) continue;
+          if (
+            !(headers.includes('מהות העברה') || headers.includes('מהות ההעברה')) ||
+            iDate < 0 ||
+            iAmount < 0 ||
+            iName < 0
+          )
+            continue;
           for (const tr of rowsEls.slice(1)) {
             const cells = Array.from(tr.querySelectorAll('td')).map((c) => (c.textContent ?? '').trim());
             if (cells.length > iName) out.push({ date: cells[iDate], amount: cells[iAmount], name: cells[iName] });
@@ -264,7 +270,12 @@ export async function readPagiTransferDetails(
   return found;
 }
 
-type ScrapedTransaction = { date: string; chargedAmount: number; description: string; recipient?: string };
+interface ScrapedTransaction {
+  date: string;
+  chargedAmount: number;
+  description: string;
+  recipient?: string;
+}
 
 // מוסיף לכל העברה יוצאת את שם המקבל, לפי תאריך וסכום
 export function attachRecipients(accounts: { txns: ScrapedTransaction[] }[] | undefined, details: TransferDetail[]) {
@@ -276,7 +287,7 @@ export function attachRecipients(accounts: { txns: ScrapedTransaction[] }[] | un
   let attached = 0;
   for (const account of accounts ?? []) {
     for (const tx of account.txns) {
-      if (tx.chargedAmount >= 0 || !/^העברה מהחשבון/.test(tx.description ?? '')) continue;
+      if (tx.chargedAmount >= 0 || !(tx.description ?? '').startsWith('העברה מהחשבון')) continue;
       const name = byKey.get(`${localDate(tx.date)}|${Math.abs(tx.chargedAmount).toFixed(2)}`);
       if (name) {
         tx.recipient = name;

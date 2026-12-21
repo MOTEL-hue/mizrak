@@ -146,6 +146,8 @@ export async function budgetTick() {
     busy = true;
     // "סנכרן הכל מחדש": מוחקים את מה שנשמר מהסריקה החלקית, אחרת רק חשבונות שלא הסתיימו נסרקים שוב
     if (pending && mode === 'all') await clearResume();
+    // ריק נחשב כאן כמו "לא צוין", ולכן || ולא ??
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     logAppEvent('BUDGET_SYNC_START', { reason: pending ? 'manual' : 'auto', mode: mode || 'failed-only' });
     await call(base, token, 'sync-report', { status: 'running' });
 

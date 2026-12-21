@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // בדיקות רצות בלי Electron: מחליפים את נתיבי האפליקציה בנתיבים זמניים
-vi.mock('@/logging/logger', () => ({ default: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined } }));
+vi.mock('@/logging/logger', () => ({
+  default: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+}));
 vi.mock('/@/logging/operationLogger', () => ({ logAppEvent: () => undefined }));
 vi.mock('@/app-globals', () => ({
   App: { getPath: () => '/tmp', setPath: () => undefined },

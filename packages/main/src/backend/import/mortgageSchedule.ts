@@ -37,7 +37,11 @@ const save = (schedule: MortgageSchedule) => {
 
 export function setMortgageMode(mode: MortgageMode, everyDays?: number) {
   const current = getMortgageSchedule();
-  save({ ...current, mode, everyDays: everyDays && everyDays > 0 ? Math.min(365, Math.round(everyDays)) : current.everyDays });
+  save({
+    ...current,
+    mode,
+    everyDays: everyDays && everyDays > 0 ? Math.min(365, Math.round(everyDays)) : current.everyDays,
+  });
 }
 
 export const markMortgageTry = () => save({ ...getMortgageSchedule(), lastTryAt: Date.now() });

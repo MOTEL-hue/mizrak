@@ -12,7 +12,10 @@ function HelpModal({ show, onClose }: HelpModalProps) {
   const [errors, setErrors] = useState<{ title: string; text: string }[]>([]);
 
   useEffect(() => {
-    if (show) getErrorGuide().then(setErrors).catch(() => setErrors([]));
+    if (show)
+      getErrorGuide()
+        .then(setErrors)
+        .catch(() => setErrors([]));
   }, [show]);
 
   return (

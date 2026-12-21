@@ -14,7 +14,10 @@ interface EditBudgetExporterProps {
 // מפתח חיבור אקראי (mz_ ואחריו 40 תווים). נוצר כאן, ומודבק באתר התקציב
 const createConnectionKey = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(30));
-  const text = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const text = btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
   return `mz_${text}`;
 };
 

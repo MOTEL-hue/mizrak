@@ -5,18 +5,18 @@ import { logAppEvent } from '/@/logging/operationLogger';
 // מנווטים ישר לדף הכניסה, עוברים ללשונית "כניסה עם שם משתמש" ומשתמשים בשדות שלו. שאר התהליך נשאר של הספרייה.
 const DIRECT_LOGIN_URL = 'https://digital-web.cal-online.co.il/login?returnedUrl=%2Fdashboard';
 
-type LoginOptions = {
+interface LoginOptions {
   loginUrl?: string;
   checkReadiness?: () => Promise<unknown>;
   preAction?: () => Promise<unknown>;
   submitButtonSelector?: string | (() => Promise<unknown>);
-};
-type FrameLike = {
+}
+interface FrameLike {
   url: () => string;
   evaluate: <T>(fn: (...args: never[]) => T, ...args: unknown[]) => Promise<T>;
   waitForSelector: (selector: string, options?: { timeout?: number }) => Promise<unknown>;
   click: (selector: string) => Promise<void>;
-};
+}
 type PageLike = FrameLike & { frames: () => FrameLike[] };
 
 async function waitForLoginFrame(page: PageLike, timeoutMs: number): Promise<FrameLike> {

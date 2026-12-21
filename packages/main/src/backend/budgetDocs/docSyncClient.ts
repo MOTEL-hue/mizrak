@@ -20,7 +20,10 @@ export async function syncDocs(base: string, token: string): Promise<{ pulled: n
   let since = await readCursor();
   const toPush = new Map<string, BudgetDoc>();
   for (;;) {
-    const response = await fetch(since ? `${url}?since=${encodeURIComponent(since)}` : url, { headers, signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(since ? `${url}?since=${encodeURIComponent(since)}` : url, {
+      headers,
+      signal: AbortSignal.timeout(30_000),
+    });
     if (!response.ok) throw new Error(`סנכרון מסמכים נכשל (${response.status})`);
     const page = (await response.json()) as { docs: BudgetDoc[]; more: boolean; now: string };
     for (const d of await mergeRemote(page.docs)) toPush.set(`${d.c}/${d.id}`, d);
@@ -35,8 +38,15 @@ export async function syncDocs(base: string, token: string): Promise<{ pulled: n
   const local = await loadDocs();
   const pending = local.filter((d) => toPush.has(`${d.c}/${d.id}`));
   for (let i = 0; i < pending.length; i += BATCH) {
-    const chunk = pending.slice(i, i + BATCH).map((d) => ({ c: d.c, id: d.id, data: d.data, updated: d.updated, deleted: !!d.deleted }));
-    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ docs: chunk }), signal: AbortSignal.timeout(60_000) });
+    const chunk = pending
+      .slice(i, i + BATCH)
+      .map((d) => ({ c: d.c, id: d.id, data: d.data, updated: d.updated, deleted: !!d.deleted }));
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ docs: chunk }),
+      signal: AbortSignal.timeout(60_000),
+    });
     if (!response.ok) throw new Error(`שליחת מסמכים נכשלה (${response.status})`);
     pushed += chunk.length;
   }

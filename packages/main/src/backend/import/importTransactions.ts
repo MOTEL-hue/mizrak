@@ -93,20 +93,16 @@ export async function scrapeFinancialAccountsAndFetchTransactions(
     if (cached && hasBalanceOrIsCard(accountToScrape.key)) return { id: accountToScrape.id, transactions: cached };
     const transactions = await limiter.schedule(async () => {
       const scrapeOnce = (showBrowser = scrapingConfig.showBrowser, account = accountToScrape) =>
-        fetchTransactions(
-          account,
-          startDate,
-          showBrowser,
-          eventPublisher,
-          chromiumPath,
-          scrapingConfig.timeout,
-          log,
-        );
+        fetchTransactions(account, startDate, showBrowser, eventPublisher, chromiumPath, scrapingConfig.timeout, log);
       // הבינלאומי ופאג"י הם אותה קבוצה עם אתרים שונים: אם הכניסה נדחתה, מנסים את האתר השני ואם הצליח, החשבון מתעדכן לבנק הנכון
       const switchBank = async (original: Error) => {
         const other = SAME_GROUP[accountToScrape.key] as CompanyTypes;
         log.info('BANK_DETECT_TRY', { from: accountToScrape.key, to: other });
-        const candidate = { ...accountToScrape, key: other, legacyHashKey: accountToScrape.legacyHashKey ?? accountToScrape.key };
+        const candidate = {
+          ...accountToScrape,
+          key: other,
+          legacyHashKey: accountToScrape.legacyHashKey ?? accountToScrape.key,
+        };
         let result;
         try {
           result = await scrapeOnce(scrapingConfig.showBrowser, candidate);
@@ -132,7 +128,10 @@ export async function scrapeFinancialAccountsAndFetchTransactions(
       const scrapeAssisted = async () => {
         const key = accountToScrape.key;
         log.info('SCRAPE_ASSISTED_START', { importer: key });
-        notifyProblem('תקציב: נדרש אימות ידני', `האתר של ${accountToScrape.name ?? key} ביקש אימות. נפתח חלון: אשר אותו (עד חמש דקות) והסריקה תמשיך לבד.`);
+        notifyProblem(
+          'תקציב: נדרש אימות ידני',
+          `האתר של ${accountToScrape.name ?? key} ביקש אימות. נפתח חלון: אשר אותו (עד חמש דקות) והסריקה תמשיך לבד.`,
+        );
         assistedCompanies.add(key);
         try {
           const result = await scrapeOnce(true);
@@ -152,21 +151,36 @@ export async function scrapeFinancialAccountsAndFetchTransactions(
           return await scrapeOnce();
         } catch (e) {
           if ((botBlockedUntil.get(accountToScrape.key) ?? 0) > Date.now()) return scrapeAssisted();
-          if (/INVALID_PASSWORD/i.test((e as Error).message ?? '') && SAME_GROUP[accountToScrape.key]) return switchBank(e as Error);
-          if (!/Waiting for selector|Navigation timeout|net::ERR|Execution context was destroyed|detached Frame/i.test((e as Error).message ?? '')) throw e;
+          if (/INVALID_PASSWORD/i.test((e as Error).message ?? '') && SAME_GROUP[accountToScrape.key])
+            return switchBank(e as Error);
+          if (
+            !/Waiting for selector|Navigation timeout|net::ERR|Execution context was destroyed|detached Frame/i.test(
+              (e as Error).message ?? '',
+            )
+          )
+            throw e;
           log.info('SCRAPE_RETRY', { importer: accountToScrape.key });
           await sleep(RETRY_WAIT_MS);
           try {
             return await scrapeOnce();
           } catch (e2) {
             // אתר איטי מאוד או חוסם דפדפן שקוף: ניסיון אחרון בחלון גלוי, שבדרך כלל נטען ועובד
-            if (VISIBLE_FALLBACK.includes(accountToScrape.key) && /Navigation timeout|detached Frame|Execution context/i.test((e2 as Error).message ?? '')) {
+            if (
+              VISIBLE_FALLBACK.includes(accountToScrape.key) &&
+              /Navigation timeout|detached Frame|Execution context/i.test((e2 as Error).message ?? '')
+            ) {
               log.info('SCRAPE_VISIBLE_FALLBACK', { importer: accountToScrape.key });
-              notifyProblem('תקציב: נפתח חלון', `האתר של ${accountToScrape.name ?? accountToScrape.key} איטי או חוסם דפדפן שקוף, ולכן נפתח חלון. אפשר להשאיר אותו פתוח עד שהסריקה תסתיים.`);
+              notifyProblem(
+                'תקציב: נפתח חלון',
+                `האתר של ${accountToScrape.name ?? accountToScrape.key} איטי או חוסם דפדפן שקוף, ולכן נפתח חלון. אפשר להשאיר אותו פתוח עד שהסריקה תסתיים.`,
+              );
               return scrapeOnce(true);
             }
             // פאג"י נטען לפעמים לאט מאוד ונכשל בשני הניסיונות: ניסיון שלישי אחרי דקה נוספת
-            if (accountToScrape.key === 'pagi' && /Waiting for selector|Execution context|Navigation timeout/i.test((e2 as Error).message ?? '')) {
+            if (
+              accountToScrape.key === 'pagi' &&
+              /Waiting for selector|Execution context|Navigation timeout/i.test((e2 as Error).message ?? '')
+            ) {
               log.info('SCRAPE_THIRD_ATTEMPT', { importer: accountToScrape.key });
               await sleep(RETRY_WAIT_MS);
               return scrapeOnce();
@@ -357,7 +371,11 @@ async function postProcessTransactions(
   if (scrapeResult.accounts) {
     let transactions = scrapeResult.accounts.flatMap((transactionAccount) => {
       return transactionAccount.txns.map((transaction) =>
-        enrichTransaction(transaction, accountToScrape.legacyHashKey ?? accountToScrape.key, transactionAccount.accountNumber),
+        enrichTransaction(
+          transaction,
+          accountToScrape.legacyHashKey ?? accountToScrape.key,
+          transactionAccount.accountNumber,
+        ),
       );
     });
 
