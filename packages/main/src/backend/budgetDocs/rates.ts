@@ -9,7 +9,27 @@ export const BOI_RATES_URLS = [
 ];
 
 // ריבית בנק ישראל לפי חודש תחילת התוקף. משמשת רק כשאי אפשר להביא נתון עדכני, כדי שלא יחושב ערך שגוי.
-const BUILTIN_BOI: [string, number][] = [['2015-03', 0.1], ['2018-11', 0.25], ['2020-04', 0.1], ['2022-04', 0.35], ['2022-05', 0.75], ['2022-07', 1.25], ['2022-08', 2.0], ['2022-10', 2.75], ['2022-11', 3.25], ['2023-01', 3.75], ['2023-02', 4.25], ['2023-04', 4.5], ['2023-05', 4.75], ['2024-01', 4.5], ['2025-11', 4.25], ['2026-01', 4.0], ['2026-05', 3.75], ['2026-07', 3.5], ['2026-09', 3.25]];
+const BUILTIN_BOI: [string, number][] = [
+  ['2015-03', 0.1],
+  ['2018-11', 0.25],
+  ['2020-04', 0.1],
+  ['2022-04', 0.35],
+  ['2022-05', 0.75],
+  ['2022-07', 1.25],
+  ['2022-08', 2.0],
+  ['2022-10', 2.75],
+  ['2022-11', 3.25],
+  ['2023-01', 3.75],
+  ['2023-02', 4.25],
+  ['2023-04', 4.5],
+  ['2023-05', 4.75],
+  ['2024-01', 4.5],
+  ['2025-11', 4.25],
+  ['2026-01', 4.0],
+  ['2026-05', 3.75],
+  ['2026-07', 3.5],
+  ['2026-09', 3.25],
+];
 
 export type PrimeSeries = [string, number][];
 
@@ -25,7 +45,10 @@ function* points(text: string): Generator<[string, string]> {
     }
     return;
   }
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(Boolean);
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter(Boolean);
   const header = (lines.shift() ?? '').split(',').map((h) => h.trim().replace(/^"|"$/g, '').toUpperCase());
   const ti = header.indexOf('TIME_PERIOD');
   const vi = header.indexOf('OBS_VALUE');
@@ -42,7 +65,8 @@ export function parseRates(text: string): PrimeSeries {
   for (const [period, value] of points(text)) {
     const m = period.match(/^(\d{4})-(\d{2})/);
     const rate = parseFloat(value);
-    if (m && Number.isFinite(rate) && rate >= 0 && rate <= 30) byMonth.set(`${m[1]}-${m[2]}`, round2(rate + PRIME_MARGIN));
+    if (m && Number.isFinite(rate) && rate >= 0 && rate <= 30)
+      byMonth.set(`${m[1]}-${m[2]}`, round2(rate + PRIME_MARGIN));
   }
   const out: PrimeSeries = [];
   for (const ym of [...byMonth.keys()].sort()) {
@@ -72,7 +96,10 @@ export async function getRates(): Promise<RatesResult> {
   const errors: string[] = [];
   for (const url of BOI_RATES_URLS) {
     try {
-      const response = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10_000) });
+      const response = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!response.ok) throw new Error(`שגיאה ${response.status}`);
       const series = parseRates((await response.text()).slice(0, 2_000_000));
       if (!series.length) throw new Error('לא נמצאו נתוני ריבית בקובץ');
@@ -82,6 +109,12 @@ export async function getRates(): Promise<RatesResult> {
       errors.push((e as Error).message.slice(0, 120));
     }
   }
-  cache = { prime: cache?.prime.length ? cache.prime : builtinSeries(), fetched: cache?.fetched ?? '', error: errors[0] ?? 'אין חיבור', builtin: !cache?.prime.length || cache.builtin, tried: now };
+  cache = {
+    prime: cache?.prime.length ? cache.prime : builtinSeries(),
+    fetched: cache?.fetched ?? '',
+    error: errors[0] ?? 'אין חיבור',
+    builtin: !cache?.prime.length || cache.builtin,
+    tried: now,
+  };
   return cache;
 }

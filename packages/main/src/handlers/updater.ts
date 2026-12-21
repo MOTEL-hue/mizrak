@@ -20,7 +20,9 @@ autoUpdater.autoDownload = false;
 
 // אחוזי ההורדה מוצגים בחלון, כדי שלא יהיה רק סימן מסתובב
 autoUpdater.on('download-progress', (progress) => {
-  BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('updateProgress', Math.min(100, Math.max(0, Math.round(progress.percent)))));
+  BrowserWindow.getAllWindows().forEach((w) =>
+    w.webContents.send('updateProgress', Math.min(100, Math.max(0, Math.round(progress.percent)))),
+  );
 });
 
 export const checkForUpdate = async () =>
@@ -32,7 +34,9 @@ export const checkForUpdate = async () =>
   });
 
 const progressToWindows = (percent: number) =>
-  BrowserWindow.getAllWindows().forEach((w) => w.webContents.send('updateProgress', percent < 0 ? -1 : Math.min(100, percent)));
+  BrowserWindow.getAllWindows().forEach((w) =>
+    w.webContents.send('updateProgress', percent < 0 ? -1 : Math.min(100, percent)),
+  );
 
 const MIN_PARALLEL_BYTES = 5_000_000;
 

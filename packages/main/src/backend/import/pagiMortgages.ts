@@ -120,7 +120,10 @@ async function saveDiagnostic(page?: Page) {
         return `[${frame.url().split('?')[0]}] ${text.replace(/\s+/g, ' ').slice(0, 1500)}`;
       }),
     );
-    fs.writeFileSync(path.join(userDataPath, 'pagi-mortgage-diagnostic.txt'), parts.join('\n').replace(/[\d-]{7,}/g, '###'));
+    fs.writeFileSync(
+      path.join(userDataPath, 'pagi-mortgage-diagnostic.txt'),
+      parts.join('\n').replace(/[\d-]{7,}/g, '###'),
+    );
   } catch {
     // אבחון בלבד
   }
@@ -142,66 +145,64 @@ async function login(page: Page, credentials: Record<string, string>, timeout: n
   throw new Error('פאג"י: הכניסה לא הצליחה, או שנדרש אימות נוסף');
 }
 
-
 async function extractFromScreen(page: Page, timeout: number): Promise<MortgageTrack[]> {
-    await sleep(5000);
-    await closePopup(page);
-    // התפריט: הלוואות ומשכנתאות ← משכנתאות (נפתח תת-תפריט) ← פירוט משכנתאות
-    const reached =
-      (await clickByText(page, '^(ה)?הלוואות (ו)?(ה)?משכנתאות$')) &&
-      (await sleep(1500), await clickByText(page, '^משכנתאות$')) &&
-      (await sleep(1200), await clickByText(page, '^פירוט משכנתאות$'));
-    if (!reached)
-      await page.evaluate((hash) => {
-        window.location.hash = hash;
-      }, MORTGAGE_HASH);
-    const re = /מספר\s*משנה/;
-    let frame = await frameWithText(page, re, 25_000);
-    // הכתובת פותחת לפעמים את דף "ריכוז משכנתאות", ולא את הפירוט. עוברים אליו דרך הקישור "לפירוט משכנתאות"
-    logAppEvent('MORTGAGE_NAV', { menuReached: !!reached, onDetails: !!frame, frames: page.frames().length });
-    if (!frame) {
-      await clickByText(page, 'פירוט משכנתאות');
-      frame = await frameWithText(page, re, Math.max(timeout, SLOW_PAGE_MS));
-    }
-    if (!frame) throw new Error('פאג"י: דף פירוט המשכנתאות לא נטען');
-    // הקובץ ששומר הבנק (אייקון השמירה) מכיל את כל המסלולים פתוחים, ולכן הוא הדרך האמינה. קריאת המסך היא הגיבוי
-    try {
-      return await extractFromDownload(page);
-    } catch (e) {
-      logAppEvent('MORTGAGE_DOWNLOAD_FIRST_FAILED', { errorMessage: (e as Error).message });
-    }
-    // כל מסלול נטען רק אחרי לחיצה על החץ שלו, ולכן קוראים את הדף אחרי כל פתיחה ומאחדים לפי מספר משנה
-    const found = new Map<string, MortgageTrack>();
-    // כותרות המסלולים ("מספר הלוואה ... מספר משנה"): הרכיב הפנימי ביותר שמתאים. textContent כדי לא לחשב פריסה לכל הדף
-    const headersScript = `
+  await sleep(5000);
+  await closePopup(page);
+  // התפריט: הלוואות ומשכנתאות ← משכנתאות (נפתח תת-תפריט) ← פירוט משכנתאות
+  const reached =
+    (await clickByText(page, '^(ה)?הלוואות (ו)?(ה)?משכנתאות$')) &&
+    (await sleep(1500), await clickByText(page, '^משכנתאות$')) &&
+    (await sleep(1200), await clickByText(page, '^פירוט משכנתאות$'));
+  if (!reached)
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, MORTGAGE_HASH);
+  const re = /מספר\s*משנה/;
+  let frame = await frameWithText(page, re, 25_000);
+  // הכתובת פותחת לפעמים את דף "ריכוז משכנתאות", ולא את הפירוט. עוברים אליו דרך הקישור "לפירוט משכנתאות"
+  logAppEvent('MORTGAGE_NAV', { menuReached: !!reached, onDetails: !!frame, frames: page.frames().length });
+  if (!frame) {
+    await clickByText(page, 'פירוט משכנתאות');
+    frame = await frameWithText(page, re, Math.max(timeout, SLOW_PAGE_MS));
+  }
+  if (!frame) throw new Error('פאג"י: דף פירוט המשכנתאות לא נטען');
+  // הקובץ ששומר הבנק (אייקון השמירה) מכיל את כל המסלולים פתוחים, ולכן הוא הדרך האמינה. קריאת המסך היא הגיבוי
+  try {
+    return await extractFromDownload(page);
+  } catch (e) {
+    logAppEvent('MORTGAGE_DOWNLOAD_FIRST_FAILED', { errorMessage: (e as Error).message });
+  }
+  // כל מסלול נטען רק אחרי לחיצה על החץ שלו, ולכן קוראים את הדף אחרי כל פתיחה ומאחדים לפי מספר משנה
+  const found = new Map<string, MortgageTrack>();
+  // כותרות המסלולים ("מספר הלוואה ... מספר משנה"): הרכיב הפנימי ביותר שמתאים. textContent כדי לא לחשב פריסה לכל הדף
+  const headersScript = `
       const all = Array.from(document.querySelectorAll('div, li, tr')).filter((el) => {
         const t = el.textContent || '';
         return t.length < 120 && /^\\s*מספר\\s*הלוואה/.test(t);
       });
       const headers = all.filter((el) => !Array.from(el.children).some((c) => all.includes(c)));
     `;
-    const rows = await frame.evaluate(`(() => { ${headersScript} return headers.length; })()`);
-    const openCount = () => frame.evaluate(() => (document.body.innerText.match(/יתרת\s*קרן/g) ?? []).length);
-    for (let i = 0; i < Math.max(Number(rows), 1); i += 1) {
-      const before = await openCount();
-      await frame.evaluate(`(() => { ${headersScript} headers[${i}]?.click(); })()`);
-      await sleep(2000);
-      // אם הלחיצה על השורה לא פתחה את המסלול, לוחצים על החץ שלה
-      if ((await openCount()) <= before) {
-        await frame.evaluate(`(() => { ${headersScript}
+  const rows = await frame.evaluate(`(() => { ${headersScript} return headers.length; })()`);
+  const openCount = () => frame.evaluate(() => (document.body.innerText.match(/יתרת\s*קרן/g) ?? []).length);
+  for (let i = 0; i < Math.max(Number(rows), 1); i += 1) {
+    const before = await openCount();
+    await frame.evaluate(`(() => { ${headersScript} headers[${i}]?.click(); })()`);
+    await sleep(2000);
+    // אם הלחיצה על השורה לא פתחה את המסלול, לוחצים על החץ שלה
+    if ((await openCount()) <= before) {
+      await frame.evaluate(`(() => { ${headersScript}
           const row = headers[${i}]; const box = row?.parentElement ?? row;
           const arrow = box?.querySelector('button, [class*="arrow"], [class*="chevron"], [class*="toggle"], [class*="expand"], i, svg');
           (arrow ?? row)?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         })()`);
-        await sleep(2000);
-      }
-      parseMortgageText(await frame.evaluate(() => document.body.innerText)).forEach((t) => found.set(t.id, t));
+      await sleep(2000);
     }
-    const tracks = Array.from(found.values());
-    if (!tracks.length) throw new Error('פאג"י: לא נמצאו מסלולי משכנתא בדף');
-    return tracks;
+    parseMortgageText(await frame.evaluate(() => document.body.innerText)).forEach((t) => found.set(t.id, t));
+  }
+  const tracks = Array.from(found.values());
+  if (!tracks.length) throw new Error('פאג"י: לא נמצאו מסלולי משכנתא בדף');
+  return tracks;
 }
-
 
 // אם קריאת הדף לא הצליחה: שומרים את הקובץ שהבנק מציע לשמירה (אייקון השמירה בדף הפירוט), קוראים אותו, ומוחקים אותו בכל מקרה
 async function extractFromDownload(page: Page): Promise<MortgageTrack[]> {
@@ -215,8 +216,14 @@ async function extractFromDownload(page: Page): Promise<MortgageTrack[]> {
         clicked ||
         (await frame
           .evaluate(() => {
-            const icons = Array.from(document.querySelectorAll<HTMLElement>('a, button, [role="button"], i, span, img'));
-            const hit = icons.find((el) => /שמור|שמירה|הורד|ייצוא|excel|pdf|save|download/i.test(`${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.className?.toString?.() ?? ''}`));
+            const icons = Array.from(
+              document.querySelectorAll<HTMLElement>('a, button, [role="button"], i, span, img'),
+            );
+            const hit = icons.find((el) =>
+              /שמור|שמירה|הורד|ייצוא|excel|pdf|save|download/i.test(
+                `${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.className?.toString?.() ?? ''}`,
+              ),
+            );
             hit?.click();
             return !!hit;
           })
@@ -236,8 +243,16 @@ async function extractFromDownload(page: Page): Promise<MortgageTrack[]> {
     const tracks = parseMortgageText(text);
     // לאבחון: הטקסט של הקובץ (בלי מספרים ארוכים) והערכים שנקראו, כדי לבדוק שהחישוב תואם לבנק
     try {
-      const flat = text.split('\n').map((l) => l.trim()).filter(Boolean).join('\n').replace(/[\d-]{7,}/g, '###');
-      fs.writeFileSync(path.join(userDataPath, 'pagi-mortgage-diagnostic.txt'), `${JSON.stringify(tracks)}\n${flat.slice(0, 20000)}`);
+      const flat = text
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join('\n')
+        .replace(/[\d-]{7,}/g, '###');
+      fs.writeFileSync(
+        path.join(userDataPath, 'pagi-mortgage-diagnostic.txt'),
+        `${JSON.stringify(tracks)}\n${flat.slice(0, 20000)}`,
+      );
     } catch {
       // האבחון לא חשוב מספיק כדי להפיל את הקריאה
     }
@@ -277,7 +292,10 @@ export async function scrapePagiMortgages(params: MortgageParams): Promise<Mortg
     return await scrapeMortgagesOnce(params);
   } catch (e) {
     if (params.showBrowser || !/הכניסה לא הצליחה|אימות/.test((e as Error).message)) throw e;
-    notifyProblem('תקציב: נדרש אימות ידני בפאג"י', 'נפתח חלון של פאג"י לצורך משיכת המשכנתא. אשר את האימות אם מבקשים, והמשיכה תמשיך לבד.');
+    notifyProblem(
+      'תקציב: נדרש אימות ידני בפאג"י',
+      'נפתח חלון של פאג"י לצורך משיכת המשכנתא. אשר את האימות אם מבקשים, והמשיכה תמשיך לבד.',
+    );
     return scrapeMortgagesOnce({ ...params, showBrowser: true, timeout: Math.max(params.timeout, 300_000) });
   }
 }
@@ -287,7 +305,10 @@ async function scrapeMortgagesOnce(params: MortgageParams): Promise<MortgageTrac
     executablePath: params.chromePath,
     headless: !params.showBrowser,
     protocolTimeout: 600_000,
-    args: [...getProxyArgs(), `--user-data-dir=${path.join(userDataPath, 'browser-profiles', params.profileKey ?? 'pagi')}`],
+    args: [
+      ...getProxyArgs(),
+      `--user-data-dir=${path.join(userDataPath, 'browser-profiles', params.profileKey ?? 'pagi')}`,
+    ],
   });
   let page: Page | undefined;
   try {

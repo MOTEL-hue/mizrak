@@ -27,7 +27,9 @@ const updateProgressListeners = new Set<(percent: number) => void>();
 
 export function onUpdateProgress(callback: (percent: number) => void) {
   if (updateProgressListeners.size === 0) {
-    electron.ipcRenderer.on('updateProgress', (_, percent: number) => updateProgressListeners.forEach((fn) => fn(percent)));
+    electron.ipcRenderer.on('updateProgress', (_, percent: number) =>
+      updateProgressListeners.forEach((fn) => fn(percent)),
+    );
   }
   updateProgressListeners.add(callback);
   return () => {
@@ -51,7 +53,12 @@ export async function getResumeInfo(): Promise<{ count: number; savedAt: number 
   return electron.ipcRenderer.invoke('getResumeInfo');
 }
 
-export async function getMortgageSchedule(): Promise<{ mode: 'manual' | 'periodic' | 'always'; everyDays: number; lastOkAt?: number; lastTryAt?: number }> {
+export async function getMortgageSchedule(): Promise<{
+  mode: 'manual' | 'periodic' | 'always';
+  everyDays: number;
+  lastOkAt?: number;
+  lastTryAt?: number;
+}> {
   return electron.ipcRenderer.invoke('getMortgageSchedule');
 }
 
@@ -59,7 +66,12 @@ export async function setMortgageMode(mode: 'manual' | 'periodic' | 'always', ev
   return electron.ipcRenderer.invoke('setMortgageMode', mode, everyDays);
 }
 
-export async function scrape(handleScrapingEvent: HandleScrapingEvent, mode?: 'all', onlyAccountId?: string, mortgage?: 'with' | 'without') {
+export async function scrape(
+  handleScrapingEvent: HandleScrapingEvent,
+  mode?: 'all',
+  onlyAccountId?: string,
+  mortgage?: 'with' | 'without',
+) {
   console.log('Sending scrape event to main');
   await electron.ipcRenderer.send('scrape', mode, onlyAccountId, mortgage);
   if (!progressListenerDefined) {
@@ -170,7 +182,12 @@ export async function budgetDocsBatch(ops: unknown[]): Promise<{ ok: boolean; n:
   return electron.ipcRenderer.invoke('budgetDocsBatch', ops);
 }
 
-export async function budgetRates(): Promise<{ prime: [string, number][]; fetched: string; error: string; builtin: boolean }> {
+export async function budgetRates(): Promise<{
+  prime: [string, number][];
+  fetched: string;
+  error: string;
+  builtin: boolean;
+}> {
   return electron.ipcRenderer.invoke('budgetRates');
 }
 

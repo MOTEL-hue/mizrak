@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
 
 // הורדה שממשיכה מהמקום שנעצרה: הקובץ החלקי נשמר בדיסק, וכל ניסיון חדש מבקש רק את ההמשך (Range).
 // נטפרי וחיבורים איטיים קוטעים הורדות גדולות, ולכן ממשיכים לנסות עד שאין שום התקדמות כמה ניסיונות ברצף.
@@ -105,7 +105,14 @@ export async function downloadResumable(opts: {
 // חיבור בודד מוגבל לפעמים למהירות נמוכה מאוד (למשל בסינון תוכן), וכמה חיבורים יחד מהירים בהרבה.
 class RangeUnsupportedError extends Error {}
 
-async function downloadSegment(opts: { fetchRange: FetchRange; file: string; from: number; to: number; log?: (m: string) => void; retryDelayMs: number }) {
+async function downloadSegment(opts: {
+  fetchRange: FetchRange;
+  file: string;
+  from: number;
+  to: number;
+  log?: (m: string) => void;
+  retryDelayMs: number;
+}) {
   const { fetchRange, file, from, to, log, retryDelayMs } = opts;
   const length = to - from + 1;
   let idle = 0;
@@ -144,7 +151,10 @@ export async function downloadParallel(opts: {
 }): Promise<void> {
   const { fetchRange, partFile, sha512, total, segments = 6, onProgress, log, retryDelayMs = 1000 } = opts;
   const size = Math.ceil(total / segments);
-  const ranges = Array.from({ length: segments }, (_, i) => ({ from: i * size, to: Math.min(total, (i + 1) * size) - 1 })).filter((r) => r.from < total);
+  const ranges = Array.from({ length: segments }, (_, i) => ({
+    from: i * size,
+    to: Math.min(total, (i + 1) * size) - 1,
+  })).filter((r) => r.from < total);
   const files = ranges.map((_, i) => `${partFile}.seg${i}`);
   log?.(`הורדה במקביל: ${ranges.length} חלקים, ${total} בייט`);
   const ticker = setInterval(() => {
@@ -152,7 +162,9 @@ export async function downloadParallel(opts: {
     onProgress?.(Math.min(99, Math.round((done / total) * 100)));
   }, 500);
   try {
-    await Promise.all(ranges.map((r, i) => downloadSegment({ fetchRange, file: files[i], from: r.from, to: r.to, log, retryDelayMs })));
+    await Promise.all(
+      ranges.map((r, i) => downloadSegment({ fetchRange, file: files[i], from: r.from, to: r.to, log, retryDelayMs })),
+    );
   } finally {
     clearInterval(ticker);
   }

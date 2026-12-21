@@ -8,7 +8,12 @@ import { type EnrichedTransaction } from '../commonTypes';
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const filePath = () => path.join(userDataPath, 'scrape-resume.json');
 
-type ResumeFile = { savedAt: number; lastRunAt?: number; startDate: string; accounts: Record<string, EnrichedTransaction[]> };
+interface ResumeFile {
+  savedAt: number;
+  lastRunAt?: number;
+  startDate: string;
+  accounts: Record<string, EnrichedTransaction[]>;
+}
 
 export async function loadResume(startDate: Date): Promise<Record<string, EnrichedTransaction[]>> {
   try {
@@ -21,7 +26,12 @@ export async function loadResume(startDate: Date): Promise<Record<string, Enrich
 }
 
 export async function saveResume(startDate: Date, accounts: Record<string, EnrichedTransaction[]>) {
-  const data: ResumeFile = { savedAt: Date.now(), lastRunAt: Date.now(), startDate: startDate.toISOString().slice(0, 10), accounts };
+  const data: ResumeFile = {
+    savedAt: Date.now(),
+    lastRunAt: Date.now(),
+    startDate: startDate.toISOString().slice(0, 10),
+    accounts,
+  };
   await fs.writeFile(filePath(), JSON.stringify(data));
 }
 

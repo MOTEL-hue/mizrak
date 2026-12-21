@@ -30,11 +30,14 @@ function SyncTools() {
         <NavButton onClick={() => setShowData(true)} text="הנתונים שלי" />
         <NavButton onClick={() => setShowHelp(true)} text="עזרה והסברים" />
         <NavButton onClick={saveDiagnostics} text="שמירת קובץ אבחון" />
-        {appInfoStore.appInfo?.currentVersion && <span className="mz-version">גרסה {appInfoStore.appInfo.currentVersion}</span>}
+        {appInfoStore.appInfo?.currentVersion && (
+          <span className="mz-version">גרסה {appInfoStore.appInfo.currentVersion}</span>
+        )}
       </Stack>
       {savedPath && (
         <Alert variant="success" dismissible onClose={() => setSavedPath(null)} className="m-2">
-          קובץ האבחון נשמר: <span dir="ltr">{savedPath}</span>. אפשר לשלוח אותו לצורך טיפול בבעיה. הוא אינו כולל סיסמאות.
+          קובץ האבחון נשמר: <span dir="ltr">{savedPath}</span>. אפשר לשלוח אותו לצורך טיפול בבעיה. הוא אינו כולל
+          סיסמאות.
         </Alert>
       )}
       {saveFailed && (

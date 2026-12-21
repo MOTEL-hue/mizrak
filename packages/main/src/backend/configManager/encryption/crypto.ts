@@ -54,7 +54,8 @@ function legacyDecrypt(text: string, salt: string): string {
  * Modern encryption with random IV prepended to ciphertext.
  * Format: <iv_hex>:<ciphertext_hex>
  */
-function modernEncrypt(text: string, salt: string): string {
+// לא בשימוש כרגע; נשמר לשימוש עתידי
+function _modernEncrypt(text: string, salt: string): string {
   const iv = crypto.randomBytes(IV_LENGTH);
   const key = crypto.scryptSync(salt, 'caspion', KEY_LENGTH);
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv);

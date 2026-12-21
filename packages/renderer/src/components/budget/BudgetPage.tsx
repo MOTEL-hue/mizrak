@@ -7,7 +7,8 @@ import { getSyncInfo, startSync, watchSyncResults } from '../sync/syncState';
 
 // דף התקציב רץ בתוך מסגרת (iframe) ומדבר עם המסמכים המקומיים במקום עם האתר.
 // כל הקריאות לכתובת /__local/ נתפסות כאן. מה שדורש אינטרנט (ריבית, בינה, סמיט) עונה "לא זמין", והדף מציג הודעה.
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function localApi(path: string, init: RequestInit | undefined, store: ConfigStore): Promise<Response> {
   if (path === 'all') return json(await budgetDocsAll());
@@ -33,7 +34,14 @@ function BudgetPage({ sync }: { sync: ReactNode }) {
 
   useEffect(() => {
     const onMessage = async (e: MessageEvent) => {
-      const m = e.data as { type?: string; id?: number; path?: string; body?: string; tab?: string; height?: number } | null;
+      const m = e.data as {
+        type?: string;
+        id?: number;
+        path?: string;
+        body?: string;
+        tab?: string;
+        height?: number;
+      } | null;
       if (!m || e.source !== frame.current?.contentWindow) return;
       if (m.type === 'budget-diag') {
         // eslint-disable-next-line no-console
@@ -47,8 +55,13 @@ function BudgetPage({ sync }: { sync: ReactNode }) {
         setReady(true);
       }
       if (m.type === 'budget-api') {
-        const response = await localApi(String(m.path), { body: m.body }, store).catch(() => json({ error: 'שגיאה' }, 500));
-        frame.current?.contentWindow?.postMessage({ type: 'budget-api-reply', id: m.id, status: response.status, body: await response.text() }, '*');
+        const response = await localApi(String(m.path), { body: m.body }, store).catch(() =>
+          json({ error: 'שגיאה' }, 500),
+        );
+        frame.current?.contentWindow?.postMessage(
+          { type: 'budget-api-reply', id: m.id, status: response.status, body: await response.text() },
+          '*',
+        );
       }
     };
     window.addEventListener('message', onMessage);
@@ -74,7 +87,12 @@ function BudgetPage({ sync }: { sync: ReactNode }) {
 
   return (
     <div style={{ position: 'fixed', inset: 0 }}>
-      <iframe ref={frame} title="תקציב" src="budget/frame.html" style={{ width: '100%', height: '100%', border: 0, display: 'block' }} />
+      <iframe
+        ref={frame}
+        title="תקציב"
+        src="budget/frame.html"
+        style={{ width: '100%', height: '100%', border: 0, display: 'block' }}
+      />
       <Modal show={updateOpen} onHide={() => setUpdateOpen(false)} centered dir="rtl">
         <Modal.Header closeButton>
           <Modal.Title>עדכון התוכנה</Modal.Title>
@@ -82,14 +100,40 @@ function BudgetPage({ sync }: { sync: ReactNode }) {
         <Modal.Body>{updateOpen && <CheckForUpdates autoCheck />}</Modal.Body>
       </Modal>
       {failed && !ready && (
-        <div style={{ position: 'absolute', top: 40, left: 20, right: 20, padding: 16, background: '#fff', border: '2px solid #b3261e', borderRadius: 12, textAlign: 'right', direction: 'rtl' }}>
-          <b>דף התקציב לא עלה.</b> אפשר לסגור ולפתוח את התוכנה מחדש. אם זה חוזר, שמור קובץ אבחון (בדף הסנכרון) ושלח אותו.
+        <div
+          style={{
+            position: 'absolute',
+            top: 40,
+            left: 20,
+            right: 20,
+            padding: 16,
+            background: '#fff',
+            border: '2px solid #b3261e',
+            borderRadius: 12,
+            textAlign: 'right',
+            direction: 'rtl',
+          }}
+        >
+          <b>דף התקציב לא עלה.</b> אפשר לסגור ולפתוח את התוכנה מחדש. אם זה חוזר, שמור קובץ אבחון (בדף הסנכרון) ושלח
+          אותו.
           <br />
           <button onClick={() => setSyncOpen(true)}>פתח את דף הסנכרון</button>
         </div>
       )}
       {syncOpen && (
-        <div style={{ position: 'absolute', top: navHeight, bottom: 0, left: 0, right: 0, overflow: 'auto', background: '#f6f3ec' }}>{sync}</div>
+        <div
+          style={{
+            position: 'absolute',
+            top: navHeight,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            overflow: 'auto',
+            background: '#f6f3ec',
+          }}
+        >
+          {sync}
+        </div>
       )}
     </div>
   );

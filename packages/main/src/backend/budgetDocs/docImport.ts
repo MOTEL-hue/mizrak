@@ -20,7 +20,12 @@ const cut = (v: unknown, n: number) => String(v ?? '').slice(0, n);
 
 // הסורקים מחזירים תאריך כחצות לפי שעון ישראל, כשהוא כתוב ב-UTC (למשל 2026-09-30T21:00:00.000Z הוא 1 באוקטובר).
 // חיתוך 10 התווים הראשונים העביר תנועות של ה-1 בחודש לחודש הקודם, ולכן התאריך נקבע לפי שעון ישראל.
-const ISRAEL_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' });
+const ISRAEL_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Jerusalem',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 export function localDate(value: unknown): string {
   const text = String(value ?? '');
   if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return text.slice(0, 10);
@@ -40,15 +45,20 @@ export const normNote = (note: unknown) =>
 
 // התיאור של התנועה; שם מקבל ההעברה (אם נקרא מהבנק) מצורף בסוף
 export const txNote = (item: ScrapedTx, withRecipient = true) =>
-  [cut(item.description, 120), cut(item.memo, 120), withRecipient ? cut(item.recipient, 60) : ''].filter(Boolean).join(' - ');
+  [cut(item.description, 120), cut(item.memo, 120), withRecipient ? cut(item.recipient, 60) : '']
+    .filter(Boolean)
+    .join(' - ');
 
 export function importTx(item: ScrapedTx): TxDoc | null {
   const hash = item.hash;
   const amount = Number(item.chargedAmount ?? item.originalAmount);
   if (typeof hash !== 'string' || !hash || !Number.isFinite(amount) || !amount) return null;
-  const id = ID_RE.test(`bk-${hash}`) ? `bk-${hash}` : `bk-${createHash('sha256').update(hash, 'utf8').digest('hex').slice(0, 40)}`;
+  const id = ID_RE.test(`bk-${hash}`)
+    ? `bk-${hash}`
+    : `bk-${createHash('sha256').update(hash, 'utf8').digest('hex').slice(0, 40)}`;
   const parts = hash.split('_');
-  const [company, account] = parts.length >= 3 ? [parts[parts.length - 2], parts[parts.length - 1].replace(/\D/g, '').slice(-4)] : ['', ''];
+  const [company, account] =
+    parts.length >= 3 ? [parts[parts.length - 2], parts[parts.length - 1].replace(/\D/g, '').slice(-4)] : ['', ''];
   const note = txNote(item);
   return {
     id,

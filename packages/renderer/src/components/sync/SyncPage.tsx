@@ -19,20 +19,31 @@ const INTERVALS: [number, string][] = [
 function SyncPage() {
   const configStore = useConfigStore();
   const current = Number(configStore.config?.scraping?.periodicScrapingIntervalHours) || 0;
-  const options = INTERVALS.some(([hours]) => hours === current) ? INTERVALS : [...INTERVALS, [current, `כל ${current} שעות`] as [number, string]];
-  const next = configStore.nextAutomaticScrapeDate && current ? new Date(configStore.nextAutomaticScrapeDate).toLocaleString('he-IL') : null;
+  const options = INTERVALS.some(([hours]) => hours === current)
+    ? INTERVALS
+    : [...INTERVALS, [current, `כל ${current} שעות`] as [number, string]];
+  const next =
+    configStore.nextAutomaticScrapeDate && current
+      ? new Date(configStore.nextAutomaticScrapeDate).toLocaleString('he-IL')
+      : null;
 
   return (
     <div className={styles.page} dir="rtl">
       <div className={styles.hero}>
         <h1>סנכרון</h1>
-        <p>משיכת התנועות מהבנקים וחברות האשראי אל התקציב. הנתונים נשמרים אצלך במחשב, ומתגבים באתר כשיש חיבור לאינטרנט.</p>
+        <p>
+          משיכת התנועות מהבנקים וחברות האשראי אל התקציב. הנתונים נשמרים אצלך במחשב, ומתגבים באתר כשיש חיבור לאינטרנט.
+        </p>
       </div>
       <div className={styles.card}>
         <h2>סנכרון אוטומטי</h2>
         <Form.Group className={styles.autoRow}>
           <Form.Label htmlFor="auto-sync">לסנכרן לבד</Form.Label>
-          <Form.Select id="auto-sync" value={current} onChange={(e) => configStore.setPeriodicScrapingIntervalHours(Number(e.target.value))}>
+          <Form.Select
+            id="auto-sync"
+            value={current}
+            onChange={(e) => configStore.setPeriodicScrapingIntervalHours(Number(e.target.value))}
+          >
             {options.map(([hours, label]) => (
               <option key={hours} value={hours}>
                 {label}

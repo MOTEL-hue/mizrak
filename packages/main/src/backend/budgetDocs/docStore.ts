@@ -28,14 +28,22 @@ const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
   return run;
 };
 
-export type DocChange = { c: string; id: string; data?: Record<string, unknown>; del?: boolean };
+export interface DocChange {
+  c: string;
+  id: string;
+  data?: Record<string, unknown>;
+  del?: boolean;
+}
 
 // כמה שינויים בכתיבה אחת של הקובץ (הקובץ מוצפן כולו, ולכן לא כותבים אותו מחדש לכל שינוי)
 export const writeMany = (changes: DocChange[]) =>
   exclusive(async () => {
     let docs = await loadDocs();
     for (const ch of changes) {
-      docs = applyLocal(docs, ch.del ? { c: ch.c, id: ch.id, data: {}, deleted: true } : { c: ch.c, id: ch.id, data: ch.data ?? {} });
+      docs = applyLocal(
+        docs,
+        ch.del ? { c: ch.c, id: ch.id, data: {}, deleted: true } : { c: ch.c, id: ch.id, data: ch.data ?? {} },
+      );
     }
     await saveDocs(docs);
   });
@@ -59,7 +67,9 @@ export const importScraped = (items: ScrapedTx[]) =>
     let docs = await loadDocs();
     const byKey = new Map(docs.map((d) => [docKey(d), d]));
     const rules = explicitRules(docs.filter((d) => d.c === 'rules' && !d.deleted).map((d) => d.data));
-    const nbCats = ((docs.find((d) => d.c === 'settings' && d.id === 'main' && !d.deleted)?.data.nbCats as string[] | undefined) ?? []);
+    const nbCats =
+      (docs.find((d) => d.c === 'settings' && d.id === 'main' && !d.deleted)?.data.nbCats as string[] | undefined) ??
+      [];
     let added = 0;
     for (const item of items) {
       const tx = importTx(item);
@@ -74,7 +84,8 @@ export const importScraped = (items: ScrapedTx[]) =>
         if (tx.pd && !existing.data.pd) fix.pd = tx.pd;
         // שם מקבל ההעברה נוסף לתיאור רק אם התיאור לא שונה ידנית
         if (item.recipient && existing.data.note === txNote(item, false)) fix.note = tx.note;
-        if (Object.keys(fix).length) docs = applyLocal(docs, { c: 'tx', id: tx.id, data: { ...existing.data, ...fix } });
+        if (Object.keys(fix).length)
+          docs = applyLocal(docs, { c: 'tx', id: tx.id, data: { ...existing.data, ...fix } });
         continue;
       }
       if (!tx.cat) {

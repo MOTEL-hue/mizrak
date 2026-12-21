@@ -36,4 +36,3 @@ export function summarizeFailures(failures: { company: string; message: string }
     .join(' | ')
     .slice(0, 280);
 }
-

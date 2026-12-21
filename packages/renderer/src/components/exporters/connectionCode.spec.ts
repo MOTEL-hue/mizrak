@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseConnectionCode } from './connectionCode';
 
 const encode = (obj: object) =>
-  'MZ1.' + Buffer.from(JSON.stringify(obj)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  'MZ1.' +
+  Buffer.from(JSON.stringify(obj)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 describe('parseConnectionCode', () => {
   const key = 'mz_' + 'a'.repeat(40);

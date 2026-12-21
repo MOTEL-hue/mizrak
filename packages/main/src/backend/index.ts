@@ -102,7 +102,9 @@ async function runScrapeAndExport(config: Config, optionalEventPublisher?: Event
     );
 
     // התנועות החדשות נכנסות ישר לתקציב המקומי, בלי תלות באתר
-    await importScraped(Object.values(companyIdToTransactions).flat()).catch((e) => opLog.error('BUDGET_DOCS_IMPORT_FAILED', e as Error));
+    await importScraped(Object.values(companyIdToTransactions).flat()).catch((e) =>
+      opLog.error('BUDGET_DOCS_IMPORT_FAILED', e as Error),
+    );
 
     // Create export logger that shares context with scrape
     const exportLog = createOperationLogger('export');
