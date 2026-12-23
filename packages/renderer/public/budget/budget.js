@@ -1860,6 +1860,7 @@ function mzClsView() {
   <div class="chip-row" style="margin-top:6px">${chip(mzCls.ty === 'all', 'data-mzc-t="all"', 'הכנסות והוצאות')}${chip(mzCls.ty === 'inc', 'data-mzc-t="inc"', '💰 הכנסות')}${chip(mzCls.ty === 'exp', 'data-mzc-t="exp"', '💸 הוצאות')}</div>
   <input class="form-input" id="mzc-q" placeholder="חיפוש לפי שם או סעיף" value="${esc(mzCls.q)}" style="margin:8px 0">
   ${ed && !mzCls.nb ? `<div class="mz-row" style="gap:10px;flex-wrap:wrap"><b style="font-size:.85em">כל בחירה נשמרת:</b><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="tx" ${mzCls.scope === 'tx' ? 'checked' : ''}> רק לתנועה הזו</label><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="name" ${mzCls.scope === 'name' ? 'checked' : ''}> לכל התנועות בשם הזה, גם בעתיד</label></div>` : ''}</div>
+  ${!mzCls.nb ? mzSugCard(ed) : ''}
   ${mzImpCard(q, ed)}
   ${rows.length ? `<div class="hist-list">${rows.slice(0, 300).map(({ t, c }) => { const inc = t.type === 'income';
     return `<div class="hist-item"${c.k === 'none' ? ' style="opacity:.6"' : ''}>${ed ? `<input type="checkbox" data-mzc-sel="${esc(t.id)}" aria-label="סימון" style="margin-inline-end:6px">` : ''}<div class="h-body"><div class="h-desc">${esc(t.note || t.cat || 'תנועה')}</div><div class="h-meta">${dBoth(effDate(t))} · ${esc(bankOf(t))}${t.cat ? ' · ' + esc(t.cat) : ''}${mzCls.nb ? ' · 🙈 לא נספר בתקציב' : ''}</div>
@@ -1869,9 +1870,81 @@ function mzClsView() {
   ${ed && rows.length ? `<div class="card" style="position:sticky;bottom:0;z-index:2"><b>לתנועות שסימנתי (<span id="mzc-n">0</span>):</b><div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${[['income', '💰 הכנסה למעשר'], ['payment', '🕊️ תרומה'], ['payRec', '🔁 תרומה קבועה'], ['biz', '🎨 כלולה בעסק'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת'], ['lim', '✂️ רק חלק מהסכום']].map(([k, l]) => `<button class="btn btn-sec btn-sm" data-mzc-bulk="${k}">${l}</button>`).join('')}</div></div>` : ''}
   ${mzTRulesCard()}`;
 }
+// <mz-sug> הצעות חכמות: הדף מציע, ושום דבר לא נשמר בלי אישור. הצעה שנדחתה לא חוזרת
+// 1. רשומה מהתוסף שכבר נספרת בבנק (אותו סכום ואותו כיוון, עד 45 יום, שם דומה או תנועה יחידה וקרובה)
+// 2. רשומה מהתוסף בלי שום תנועה באותו סכום בבנק (אולי מזומן): לספור
+// 3. תנועת בנק חדשה בשם שכבר שייכת כמה פעמים, תמיד באותה דרך: אותה הגדרה. בלי ניחוש בשמות כלליים כמו "העברה" או "זיכוי"
+const MZ_SUG_STOP = new Set(['העברה', 'זיכוי', 'עבור', 'תשלום', 'הוראת', 'קבע', 'מהחשבון', 'לחשבון', 'חיוב', 'בית', 'מרכז', 'תרומה', 'בעמ', 'הפקדה', 'משיכה', 'מזומן', 'שיק', 'מיידי']);
+const mzSugWords = s => String(s || '').replace(/[^א-תa-zA-Z ]/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !MZ_SUG_STOP.has(w));
+const mzNameLike = (a, b) => { const A = mzSugWords(a), B = mzSugWords(b); return A.some(x => B.some(y => x === y || [...y].reverse().join('') === x || (x.length >= 4 && y.length >= 4 && (y.includes(x) || x.includes(y))))); };
+const MZ_SUG_GENERIC = /העברה|זיכוי|שיק|הפקד|משיכ|מזומן|כספומט|ביט|פייבוקס/;
+const mzSugNo = () => mz().sugNo || [];
+function mzSuggest() {
+  const m0 = mz(), no = new Set(mzSugNo()), tr = mzTRules(), rl = ruleList(), cats = mz().cats || {}, out = [];
+  const txs = [...live('tx'), ...S.data.tx.filter(t => mzNbTx(t))].filter(t => +t.amount > 0 && t.date), first = mzFirstTx(live('tx'));
+  const taken = new Set(S.data.tithes.filter(e => e.sameTx).map(e => e.sameTx)), pairs = [], any = new Set();
+  const imp = S.data.tithes.filter(e => e.rev && e.pend && (!first || e.date >= first));
+  for (const e of imp) {
+    const ty = e.type === 'income' ? 'income' : 'expense', d0 = Date.parse(e.date + 'T00:00:00Z');
+    for (const t of txs) {
+      if (t.type !== ty || Math.abs(+t.amount - +e.amount) >= 0.01) continue;
+      const days = Math.round((Date.parse(String(t.date).slice(0, 10) + 'T00:00:00Z') - d0) / 864e5); if (Math.abs(days) > MZ_TWIN_DAYS) continue;
+      any.add(e.id); if (taken.has(t.id)) continue;
+      const c = mzNbTx(t) && !t.tithe ? { k: '' } : mzClassOf(t, tr, rl, cats), ok = e.type === 'income' ? c.k === 'income' : (c.k === 'payment' || c.k === 'payRec');
+      pairs.push({ e, t, days, n: mzNameLike(e.description, t.note), ok });
+    }
+  }
+  pairs.sort((a, b) => (b.n - a.n) || Math.abs(a.days) - Math.abs(b.days));
+  const uE = new Set(), uT = new Set();
+  for (const p of pairs) {
+    if (uE.has(p.e.id) || uT.has(p.t.id)) continue; uE.add(p.e.id); uT.add(p.t.id);
+    if (!p.ok) continue; // תנועת הבנק לא נספרת במעשרות: אין מה להציע, הרמז ליד הרשומה נשאר
+    const key = 'same:' + p.e.id + ':' + p.t.id; if (no.has(key)) continue;
+    const only = pairs.filter(x => x.e === p.e).length === 1;
+    out.push({ key, kind: 'same', e: p.e, t: p.t, days: p.days, sure: p.n || (only && Math.abs(p.days) <= 7), why: (p.n ? 'שם דומה' : only ? 'התנועה היחידה באותו סכום' : 'אותו סכום') + ', ' + mzDaysTxt(p.days) });
+  }
+  // הכנסה מהתוסף בשם של עסק, מאז שהעסק נספר כל חודש מדף העסק: כבר נספרת שם
+  const bizs = m0.bizCount === false ? [] : live('bizs').filter(bz => !(m0.bizOff || []).includes(bz.id)), bf = mzBizFrom(), isBiz = new Set();
+  for (const e of imp) { const bz = e.type === 'income' && e.date >= bf && bizs.find(x => mzNameLike(e.description, x.name)); if (!bz) continue; isBiz.add(e.id); const key = 'biz:' + e.id; if (!no.has(key)) out.push({ key, kind: 'biz', e, sure: true, why: `העסק "${bz.name}" כבר נספר כל חודש מדף העסק` }); }
+  for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === 'same' && isBiz.has(out[i].e.id)) out.splice(i, 1);
+  for (const e of imp) { if (any.has(e.id) || e.recurringId || isBiz.has(e.id)) continue; const key = 'cash:' + e.id; if (!no.has(key)) out.push({ key, kind: 'cash', e, sure: false, why: 'אין בבנק תנועה באותו סכום, עד 45 יום ממנה. אולי שולם במזומן' }); }
+  // לימוד מהשיוכים: רק שם מדויק, לפחות שתי תנועות ששויכו אחת אחת, וכולן באותה הגדרה
+  const seen = {};
+  S.data.tx.filter(t => t.tithe && !t.del).forEach(t => { const k = normNote(t.note); if (!k) return; const s = seen[k] = seen[k] || { ks: new Set(), n: 0 }; s.ks.add(t.tithe); s.n++; });
+  for (const t of mzPending()) {
+    const k = normNote(t.note), s = seen[k]; if (!k || k.length < 4 || MZ_SUG_GENERIC.test(k) || !s || s.n < 2 || s.ks.size !== 1) continue;
+    const kk = [...s.ks][0]; if ((kk === 'income') !== (t.type === 'income') && kk !== 'none' && kk !== 'same' && kk !== 'biz') continue;
+    const key = 'learn:' + t.id; if (!no.has(key)) out.push({ key, kind: 'learn', t, k: kk, sure: true, why: `שייכת ${s.n} תנועות בשם הזה, ותמיד כך` });
+  }
+  return out;
+}
+function mzSugCard(ed) {
+  const ss = mzSuggest(), nNo = mzSugNo().length;
+  if (!ss.length) return nNo && ed ? `<p class="mut" style="font-size:.8em">💡 אין הצעות חדשות. <button class="btn btn-sec btn-sm" data-mzs-reset="1">להחזיר הצעות שסימנתי "לא נכון" (${nNo})</button></p>` : '';
+  const grp = [['biz', '🎨 כבר נספר בדף העסק', 'הרשומה מהתוסף לא תיספר, כי ההכנסות של העסק נספרות כל חודש מדף העסק.'], ['same', '🔗 כבר נספר בבנק', 'הרשומה מהתוסף לא תיספר, כי אותה תנועה כבר נספרת מהבנק.'], ['cash', '💵 לא נמצא בבנק', 'הרשומה מהתוסף תיספר, כי לא נמצאה לה תנועה בבנק.'], ['learn', '🧠 כמו שעשית קודם', 'התנועה תקבל את אותה הגדרה כמו תנועות קודמות בשם הזה.']];
+  const row = s => { const e = s.e, t = s.t;
+    const main = s.kind === 'learn' ? `${esc(t.note || '')} · ${dBoth(effDate(t))} · ${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}<div class="h-meta">הצעה: ${esc(MZ_CLASSES[s.k] || MZ_SKIP[s.k] || s.k)}</div>`
+      : `${esc(e.description || 'רשומה')} · ${dBoth(e.date)} · ${e.type === 'income' ? '+' : '-'}${fmt(e.amount)}${t ? `<div class="h-meta">בבנק: ${esc(t.note || t.cat || '')} · ${dBoth(String(t.date).slice(0, 10))}</div>` : ''}`;
+    return `<div class="hist-item"><div class="h-body"><div class="h-desc">${main}</div><div class="h-meta">${s.sure ? '✅ בטוח יחסית' : '❔ כדאי לבדוק'}: ${esc(s.why)}</div>
+    ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px"><button class="btn btn-pri btn-sm" data-mzs-ok="${esc(s.key)}">✅ אישור</button><button class="btn btn-sec btn-sm" data-mzs-no="${esc(s.key)}">✖ לא נכון</button></div>` : ''}</div></div>`; };
+  return `<div class="card"><h3 style="margin-top:0">💡 הצעות לאישור (${ss.length})</h3><p class="mut">הדף מצא דברים שנראים כפולים או ברורים. שום דבר לא נשמר עד שתאשר, ואפשר לבטל כל אישור אחר כך. בתנועות בלי שם, כמו העברות בפאגי, אין הצעות.</p>
+  ${grp.map(([k, h, sub]) => { const g = ss.filter(s => s.kind === k); if (!g.length) return ''; const sure = g.filter(s => s.sure).length;
+    return `<h4 style="margin:10px 0 2px">${h} (${g.length})</h4><p class="mut" style="font-size:.8em;margin:0 0 4px">${sub}</p>${ed && sure ? `<button class="btn btn-sec btn-sm" data-mzs-all="${k}">✅ לאשר את כל הבטוחות (${sure})</button>` : ''}<div class="hist-list">${g.slice(0, 100).map(row).join('')}</div>${g.length > 100 ? `<p class="mut">מוצגות 100 מתוך ${g.length}.</p>` : ''}`; }).join('')}</div>`;
+}
+function mzSugApply(ss) {
+  let n = 0;
+  for (const s of ss) {
+    if (s.kind === 'same') { put('tithes', { ...s.e, pend: undefined, skip: 'same', sameTx: s.t.id }); n++; }
+    else if (s.kind === 'biz') { put('tithes', { ...s.e, pend: undefined, skip: 'biz' }); n++; }
+    else if (s.kind === 'cash') { put('tithes', { ...s.e, pend: undefined, skip: undefined }); n++; }
+    else if (s.kind === 'learn') { put('tx', { ...s.t, tithe: s.k }); n++; }
+  }
+  mzSnap(); return n;
+}
+// </mz-sug>
 // רשומות שיובאו מהתוסף הישן: נכנסות לא משויכות, ונספרות רק אחרי שתבחר
 const MZ_IMP_BTN = [['count', '✅ לספור'], ['same', '🔗 כבר מופיע בבנק'], ['none', '🚫 לא לספור']];
-const mzImpLabel = e => e.pend ? 'עוד לא שויכה' : e.skip === 'same' ? (e.sameTx ? (() => { const t = S.data.tx.find(x => x.id === e.sameTx); return t ? `כבר מופיע בבנק: ${t.note || t.cat || ''} · ${String(t.date).slice(0, 10)} (לא נספר)` : 'כבר מופיע בבנק (לא נספר)'; })() : 'כבר מופיע בבנק (לא נספר)') : e.skip ? 'לא נספר' : (e.type === 'income' ? 'נספר כהכנסה' : 'נספר כתרומה');
+const mzImpLabel = e => e.pend ? 'עוד לא שויכה' : e.skip === 'same' ? (e.sameTx ? (() => { const t = S.data.tx.find(x => x.id === e.sameTx); return t ? `כבר מופיע בבנק: ${t.note || t.cat || ''} · ${String(t.date).slice(0, 10)} (לא נספר)` : 'כבר מופיע בבנק (לא נספר)'; })() : 'כבר מופיע בבנק (לא נספר)') : e.skip === 'biz' ? 'כלול בדף העסק (לא נספר)' : e.skip ? 'לא נספר' : (e.type === 'income' ? 'נספר כהכנסה' : 'נספר כתרומה');
 // רמזים לרשומה מהתוסף: תנועת הבנק הקרובה ביותר באותו סכום ובאותו כיוון (עד 45 יום ממנה, עם הפרש הימים),
 // או שהיא מלפני שתנועות הבנק התחילו. הרמז רק מציע: מה לעשות בוחר המשתמש
 const MZ_TWIN_DAYS = 45;
@@ -2276,6 +2349,11 @@ function bindMaaser() {
   R.querySelectorAll('[data-mzi]').forEach(b => b.onclick = () => { const v = b.dataset.mzi, i = v.indexOf(':'); mziAct([v.slice(i + 1)], v.slice(0, i)); });
   $('[data-mzi-pre]') && ($('[data-mzi-pre]').onclick = async () => { const ids = mzImpPre(live('tx')).map(e => e.id); if (!ids.length) return; if (!await mzConfirm(`לספור ${ids.length} רשומות מלפני שתנועות הבנק התחילו?`)) return; mziAct(ids, 'count'); });
   R.querySelectorAll('[data-mzi-find]').forEach(b => b.onclick = () => mzImpSearch(b.dataset.mziFind));
+  const mzsFind = k => mzSuggest().find(s => s.key === k);
+  R.querySelectorAll('[data-mzs-ok]').forEach(b => b.onclick = () => { const s = mzsFind(b.dataset.mzsOk); if (!s) return render(); mzSugApply([s]); render(); toast('אושר. אפשר לבטל ליד הרשומה'); });
+  R.querySelectorAll('[data-mzs-no]').forEach(b => b.onclick = () => { const m = mz(); m.sugNo = [...new Set([...(m.sugNo || []), b.dataset.mzsNo])].slice(-2000); save(); render(); toast('ההצעה לא תחזור'); });
+  $('[data-mzs-reset]') && ($('[data-mzs-reset]').onclick = () => { mz().sugNo = []; save(); render(); });
+  R.querySelectorAll('[data-mzs-all]').forEach(b => b.onclick = async () => { const g = mzSuggest().filter(s => s.kind === b.dataset.mzsAll && s.sure); if (!g.length) return; if (!await mzConfirm(`לאשר ${g.length} הצעות בטוחות?`)) return; const n = mzSugApply(g); render(); toast(`אושרו ${n} הצעות`); });
   R.querySelectorAll('[data-mzi-bulk]').forEach(b => b.onclick = () => mziAct(mziSel(), b.dataset.mziBulk));
   R.querySelectorAll('[data-mzr-edit]').forEach(b => b.onclick = () => mzRecEdit(b.dataset.mzrEdit));
   R.querySelectorAll('[data-mzc-rdel]').forEach(b => b.onclick = async () => { if (!await mzConfirm('למחוק את השם הקבוע? התנועות בשם הזה יחזרו לרשימת השיוך.')) return; mz().trules = (mz().trules || []).filter(r => r.id !== b.dataset.mzcRdel); save(); mzSnap(); render(); });
