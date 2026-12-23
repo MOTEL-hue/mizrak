@@ -9,6 +9,8 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 let amtHidden = null;
 const fmt = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('he-IL') + ' ₪';
 const applyPriv = () => document.body.classList.toggle('priv-on', !!amtHidden);
+// הצגה שנפתחה נשארת עד שסוגרים את הלשונית (גם ברענון ובחזרה מדף אחר באתר)
+const shownThisTab = () => { try { return sessionStorage.getItem('bud_show') === '1'; } catch (e) { return false; } };
 (() => {
   const AMT = /[\u200e\u200f]?-?\d[\d,]*(?:\.\d+)?\s?₪/g;
   const wrap = root => {
@@ -170,6 +172,33 @@ const SCHEMA = {
 
 /* ---------- ממשק עזר ---------- */
 let tab = 'home', curBiz = null, curYear = null, curMonth = today().slice(0, 7), subTab = {};
+// <nav-keep> המקום בתקציב נשמר בכתובת (אחרי #), כדי שרענון הדף ישאיר אותך באותה לשונית
+function navParse(h) {
+  const o = { sub: {} }, ok = v => /^[\w-]{1,60}$/.test(v);
+  String(h || '').replace(/^#/, '').split('&').forEach(kv => {
+    const i = kv.indexOf('='); if (i < 1) return;
+    let k, v; try { k = decodeURIComponent(kv.slice(0, i)); v = decodeURIComponent(kv.slice(i + 1)); } catch (e) { return; }
+    if (k === 't' && ok(v)) o.tab = v;
+    else if (k === 'b' && ok(v)) o.biz = v;
+    else if (k === 'y' && /^\d{4}$/.test(v)) o.year = +v;
+    else if (k === 'm' && /^\d{4}-\d{2}$/.test(v)) o.month = v;
+    else if (k.startsWith('s.') && ok(k.slice(2)) && ok(v)) o.sub[k.slice(2)] = v;
+  });
+  return o;
+}
+function navHash(st) {
+  const p = [['t', st.tab]];
+  Object.keys(st.sub || {}).sort().forEach(k => { if (st.sub[k]) p.push(['s.' + k, st.sub[k]]); });
+  if (st.biz) p.push(['b', st.biz]);
+  if (st.year) p.push(['y', st.year]);
+  if (st.month) p.push(['m', st.month]);
+  return '#' + p.filter(x => x[1] != null && x[1] !== '').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+}
+{ const n = navParse(typeof location !== 'undefined' ? location.hash : ''); if (n.tab) tab = n.tab; subTab = n.sub; if (n.biz) curBiz = n.biz; if (n.year) curYear = n.year; if (n.month) curMonth = n.month; }
+function navSave() {
+  try { const h = navHash({ tab, sub: subTab, biz: curBiz, year: curYear, month: curMonth }); if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { /* בלי היסטוריה */ }
+}
+// </nav-keep>
 // שאלת כן/לא בחלון של האתר (confirm של הדפדפן נחסם בחלק מהמכשירים ואז השינוי מתבטל בשקט)
 function ask(msg) {
   return new Promise(res => {
@@ -525,8 +554,8 @@ V.biz = () => {
   <div class="grid"><div class="kpi"><small>הכנסות ${yearLabel(y)}</small><strong>${dd('b-i', () => ({ title: `הכנסות העסק ${yearLabel(y)}`, total: fmt(p.inc), explain: 'תשלומים מלקוחות בהזמנות של השנה.', parts: yo.map(x => [x.client || 'הזמנה', +x.amount || 0, [x.date || x.when || '', x.paid ? '' : 'לא שולם'].filter(Boolean).join(' · ')]) }), fmt(p.inc))}</strong></div><div class="kpi"><small>הוצאות</small><strong>${dd('b-c', () => ({ title: `הוצאות העסק ${yearLabel(y)}`, total: fmt(p.cost), explain: 'הוצאות על הזמנות בתוספת הוצאות העסק של השנה.', parts: [...yo.filter(x => +x.cost).map(x => [x.client || 'הזמנה', +x.cost || 0, 'הוצאה על הזמנה']), ...ye.map(x => [x.item || 'הוצאה', +x.amount || 0, x.date || x.when || ''])] }), fmt(p.cost))}</strong></div><div class="kpi"><small>רווח</small><strong class="${p.net < 0 ? 'bad' : 'good'}">${dd('b-n', () => ({ title: 'רווח העסק', total: fmt(p.net), explain: 'הכנסות פחות הוצאות על הזמנות והוצאות העסק.', parts: [['הכנסות', p.inc], ['הוצאות', -p.cost]] }), fmt(p.net))}</strong></div><div class="kpi"><small>ממוצע חודשי</small><strong>${dd('b-a', () => ({ title: 'ממוצע חודשי', total: fmt(p.net / 12), explain: 'הרווח השנתי מחולק ב-12 חודשים.', parts: [['רווח שנתי', p.net], ['מחולק ב-12', p.net / 12]] }), fmt(p.net / 12))}</strong></div><div class="kpi"><small>טרם שולם</small><strong class="bad">${dd('b-u', () => ({ title: 'טרם שולם', total: fmt(p.unpaid), explain: 'הזמנות של השנה שסומנו כלא שולמו.', parts: yo.filter(x => !x.paid).map(x => [x.client || 'הזמנה', +x.amount || 0, x.date || x.when || '']) }), fmt(p.unpaid))}</strong></div></div>
   <div class="tabs">${[['orders', 'הזמנות'], ['exp', 'הוצאות'], ['inv', 'חשבוניות וקבלות'], ['cmp', 'השוואת שנים']].map(t => `<button class="${sub === t[0] ? 'on' : ''}" data-sub="biz:${t[0]}">${t[1]}</button>`).join('')}<button class="on" data-edit="bizs:${curBiz}" style="background:var(--surface);color:var(--text)!important;border:1px solid var(--border)">✏️ פרטי עסק</button></div>
   ${unk ? `<div class="alert">יש ${unk} רשומות בלי שנה מזוהה — הן לא נספרות בשום שנה. ערוך אותן והוסף תאריך.</div>` : ''}
-  ${sub === 'orders' ? `<div class="card">${table('orders', [['client', 'לקוח'], ['when', 'מועד', '', r => esc(r.date ? r.date.split('-').reverse().join('/') : r.when)], ['amount', 'תשלום', 'n'], ['cost', 'הוצאות', 'n'], ['net', 'נטו', 'n', r => `<b class="${netCls(orderNet(r))}">${fmt(orderNet(r))}</b>`], ['paid', 'שולם', '', r => r.paid ? '✓' : '<b class="bad">✗</b>'], ['inv', '', '', r => canEdit() ? `<button class="ic" data-inv="${r.id}" title="הפקת מסמך">🧾</button>` : '']], yo, { tot: rs => { const a = rs.reduce((t, r) => t + (+r.amount || 0), 0), c = rs.reduce((t, r) => t + (+r.cost || 0), 0); return `<tr class="tot"><td colspan="2">סה"כ</td><td class="n">${fmt(a)}</td><td class="n">${fmt(c)}</td><td class="n ${netCls(a - c)}">${fmt(a - c)}</td><td colspan="3"></td></tr>`; } })}${addBtn('orders', 'הזמנה', `data-extra='${JSON.stringify({ biz: curBiz })}'`)}</div>` : ''}
-  ${sub === 'exp' ? `<div class="card">${table('bizExp', [['item', 'הוצאה'], ['when', 'מועד', '', r => esc(r.date ? r.date.split('-').reverse().join('/') : r.when)], ['amount', 'סכום', 'n']], ye, { sum: 'amount' })}${addBtn('bizExp', 'הוצאה', `data-extra='${JSON.stringify({ biz: curBiz })}'`)}</div>` : ''}
+  ${sub === 'orders' ? `<div class="card">${table('orders', [['client', 'לקוח'], ['when', 'מועד', '', r => r.date ? dBoth(r.date) : bizDateOf(r) ? `${dBoth(bizDateOf(r))} <small class="mut">(${esc(r.when)})</small>` : esc(r.when)], ['amount', 'תשלום', 'n'], ['cost', 'הוצאות', 'n'], ['net', 'נטו', 'n', r => `<b class="${netCls(orderNet(r))}">${fmt(orderNet(r))}</b>`], ['paid', 'שולם', '', r => r.paid ? '✓' : '<b class="bad">✗</b>'], ['inv', '', '', r => canEdit() ? `<button class="ic" data-inv="${r.id}" title="הפקת מסמך">🧾</button>` : '']], yo, { tot: rs => { const a = rs.reduce((t, r) => t + (+r.amount || 0), 0), c = rs.reduce((t, r) => t + (+r.cost || 0), 0); return `<tr class="tot"><td colspan="2">סה"כ</td><td class="n">${fmt(a)}</td><td class="n">${fmt(c)}</td><td class="n ${netCls(a - c)}">${fmt(a - c)}</td><td colspan="3"></td></tr>`; } })}${addBtn('orders', 'הזמנה', `data-extra='${JSON.stringify({ biz: curBiz })}'`)}</div>` : ''}
+  ${sub === 'exp' ? `<div class="card">${table('bizExp', [['item', 'הוצאה'], ['when', 'מועד', '', r => r.date ? dBoth(r.date) : bizDateOf(r) ? `${dBoth(bizDateOf(r))} <small class="mut">(${esc(r.when)})</small>` : esc(r.when)], ['amount', 'סכום', 'n']], ye, { sum: 'amount' })}${addBtn('bizExp', 'הוצאה', `data-extra='${JSON.stringify({ biz: curBiz })}'`)}</div>` : ''}
   ${sub === 'inv' ? `<div class="card">${table('invoices', [['num', 'מספר'], ['kind', 'סוג'], ['client', 'לקוח'], ['date', 'תאריך'], ['amount', 'סכום', 'n'], ['p', '', '', r => `<button class="ic" data-print="${r.id}">🖨️</button>`]], live('invoices').filter(x => x.biz === curBiz).sort((a, b) => (b.num || 0) - (a.num || 0)))}${addBtn('invoices', 'מסמך חדש', `data-extra='${JSON.stringify({ biz: curBiz, date: today() })}'`)}<p class="mut">לחץ 🧾 ליד הזמנה להפקת מסמך. 🖨️ להדפסה או שמירה כ-PDF. חשוב: בדוק עם רואה החשבון אם נדרש מספר הקצאה או תוכנה מאושרת.</p></div>` : ''}
   ${sub === 'cmp' ? `<div class="card"><h2>רווח לפי שנה</h2>${all.length ? bars(all) : '<span class="mut">אין נתונים</span>'}</div>` : ''}`}`;
 };
@@ -575,7 +604,7 @@ function goalMonthly(g, now = today()) {
   const i = (+g.rate || 0) / 1200, grown = (+g.saved || 0) * Math.pow(1 + i, n), need = Math.max(0, (+g.target || 0) - grown);
   return Math.ceil(i > 0 ? need * i / (Math.pow(1 + i, n) - 1) : need / n);
 }
-const goalsCard = () => `<div class="card"><h2>יעדי חיסכון</h2>${live('goals').length ? `<div class="scroll"><table><tr><th>יעד</th><th>נחסך</th><th>התקדמות</th><th>להפקיד בחודש</th><th></th></tr>${live('goals').map(g => { const pct = Math.min(100, Math.round((+g.saved || 0) / (+g.target || 1) * 100)); return `<tr><td>${esc(g.name)}${g.date ? `<br><span class="mut">עד ${esc(g.date.split('-').reverse().join('/'))}</span>` : ''}</td><td class="n">${fmt(g.saved || 0)} מתוך ${fmt(g.target)}</td><td>${pct}%</td><td class="n">${pct >= 100 ? '✅' : dd('g-' + g.id, () => { const left = Math.max(0, (+g.target || 0) - (+g.saved || 0)), n = g.date ? Math.round((Date.parse(g.date) - Date.parse(today())) / (30.44 * 864e5)) : 0; return { title: `להפקיד בחודש — ${g.name}`, total: fmt(goalMonthly(g)), explain: n > 0 ? 'הסכום הנדרש להפקדה בסוף כל חודש כדי להגיע ליעד בתאריך (עם ריבית שנתית אם הוגדרה, שמגדילה גם את מה שכבר נחסך).' : 'עבר התאריך או לא הוגדר תאריך, ולכן נדרש כל הסכום שנותר.', parts: [['יעד', +g.target || 0], ['נחסך עד היום', -(+g.saved || 0)], ['נותר', left], ['חודשים עד התאריך', n > 0 ? String(n) : 'אין'], ['ריבית שנתית', (+g.rate || 0) + '%']] }; }, fmt(goalMonthly(g)))}</td><td>${canEdit() ? `<button class="ic" data-deposit="${esc(g.id)}" title="הפקדה">＋</button><button class="ic" data-edit="goals:${esc(g.id)}">✏️</button>${delBtn('goals', esc(g.id))}` : ''}</td></tr>`; }).join('')}</table></div>` : '<p class="mut">אפשר להגדיר יעד, למשל חופשה או קרן חירום, ולראות כמה להפקיד בכל חודש כדי להגיע אליו בזמן.</p>'}${addBtn('goals', 'יעד')}</div>`;
+const goalsCard = () => `<div class="card"><h2>יעדי חיסכון</h2>${live('goals').length ? `<div class="scroll"><table><tr><th>יעד</th><th>נחסך</th><th>התקדמות</th><th>להפקיד בחודש</th><th></th></tr>${live('goals').map(g => { const pct = Math.min(100, Math.round((+g.saved || 0) / (+g.target || 1) * 100)); return `<tr><td>${esc(g.name)}${g.date ? `<br><span class="mut">עד ${dBoth(g.date)}</span>` : ''}</td><td class="n">${fmt(g.saved || 0)} מתוך ${fmt(g.target)}</td><td>${pct}%</td><td class="n">${pct >= 100 ? '✅' : dd('g-' + g.id, () => { const left = Math.max(0, (+g.target || 0) - (+g.saved || 0)), n = g.date ? Math.round((Date.parse(g.date) - Date.parse(today())) / (30.44 * 864e5)) : 0; return { title: `להפקיד בחודש — ${g.name}`, total: fmt(goalMonthly(g)), explain: n > 0 ? 'הסכום הנדרש להפקדה בסוף כל חודש כדי להגיע ליעד בתאריך (עם ריבית שנתית אם הוגדרה, שמגדילה גם את מה שכבר נחסך).' : 'עבר התאריך או לא הוגדר תאריך, ולכן נדרש כל הסכום שנותר.', parts: [['יעד', +g.target || 0], ['נחסך עד היום', -(+g.saved || 0)], ['נותר', left], ['חודשים עד התאריך', n > 0 ? String(n) : 'אין'], ['ריבית שנתית', (+g.rate || 0) + '%']] }; }, fmt(goalMonthly(g)))}</td><td>${canEdit() ? `<button class="ic" data-deposit="${esc(g.id)}" title="הפקדה">＋</button><button class="ic" data-edit="goals:${esc(g.id)}">✏️</button>${delBtn('goals', esc(g.id))}` : ''}</td></tr>`; }).join('')}</table></div>` : '<p class="mut">אפשר להגדיר יעד, למשל חופשה או קרן חירום, ולראות כמה להפקיד בכל חודש כדי להגיע אליו בזמן.</p>'}${addBtn('goals', 'יעד')}</div>`;
 /* ---------- בריאות מערכת: מה מחובר, מתי הסנכרון האחרון, וכמה מהתנועות מסווגות ---------- */
 let healthTried = false;
 function healthCard() {
@@ -879,7 +908,7 @@ V.txs = () => {
   ${canEdit() && rows.length ? `<div class="row" style="margin-top:8px"><label><input type="checkbox" id="tx-all"> סימון כל המוצגות</label><select id="tx-bulkcat" style="width:auto"><option value="">סעיף לסימונים…</option>${[...catGroups('expense'), ...catGroups('income').filter(g => !EXTRA_G.includes(g[0])).map(g => [g[0] + ' (הכנסות)', g[1]])].map(([title, names]) => `<optgroup label="${title}">${names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</optgroup>`).join('')}</select><button class="b sec" id="tx-bulkset">החלה על המסומנות</button><button class="b red" id="tx-bulkdel">מחיקת המסומנות</button></div>` : ''}
   ${topExp.length ? `<div class="card" style="margin:8px 0"><b>הוצאות לפי סעיף</b>${topExp.map(([k, v]) => `<div data-txchip="${esc(k)}" style="cursor:pointer;margin:4px 0"><div style="display:flex;justify-content:space-between;font-size:.9rem"><span>${esc(k === '__none' ? 'ללא סעיף' : k)}</span><span>${fmt(v)}</span></div><div style="background:var(--surface-2,#eef2f7);border-radius:6px;height:8px"><div style="width:${Math.max(2, Math.round(100 * v / topExp[0][1]))}%;height:8px;border-radius:6px;background:var(--primary,#2563eb)"></div></div></div>`).join('')}</div>` : ''}
   <div class="row" style="flex-wrap:wrap;margin:8px 0">${txf.cat ? '<button class="chip" id="tx-chipclear">✕ כל הסעיפים</button>' : ''}${chips}</div>
-  ${rows.length ? `<div class="scroll"><table><tr>${canEdit() ? '<th></th>' : ''}<th>תאריך</th><th>חשבון</th><th>תיאור</th><th>סכום</th><th>סעיף</th>${canEdit() ? '<th></th>' : ''}</tr>${rows.slice(0, txf.limit).map(t => `<tr>${canEdit() ? `<td><input type="checkbox" data-sel="${esc(t.id)}" ${txSel.has(t.id) ? 'checked' : ''}></td>` : ''}<td>${esc(String(t.date).slice(8, 10))}/${esc(String(t.date).slice(5, 7))}</td><td>${esc(bankOf(t))}</td><td>${esc(t.note || '')}${t.tags ? ` <span class="mut">#${esc(String(t.tags).split(',').map(x => x.trim()).filter(Boolean).join(' #'))}</span>` : ''}${isDup(t) ? ` <span class="mut">(${t.sp ? 'פוצלה לכמה סעיפים למטה' : t.nb ? 'סומנה כלא נספרת בתקציב' : hiddenBanks().includes(bankOf(t)) ? 'חשבון מוסתר' : t.tr ? 'העברה בין החשבונות שלך' : 'מכוסה בפירוט הכרטיס'}, לא נספר)</span>` : ''}</td><td class="n ${t.type === 'income' ? 'good' : 'bad'}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</td><td>${canEdit() ? `<select data-txcat="${esc(t.id)}" style="min-width:130px" ${!t.cat && !isDup(t) ? 'class="uncls"' : ''}>${opts(t)}</select>${!t.cat && !isDup(t) ? '<div class="bad" style="font-size:.8rem">● לסווג</div>' : ''}${!isDup(t) ? `<select data-txth="${esc(t.id)}" style="min-width:130px;margin-top:4px;font-size:.85rem" title="האם התנועה נספרת במעשרות">${mzTxTitheOpts(t.tithe)}</select>` : ''}` : esc(t.cat || '—')}</td>${canEdit() ? `<td><button class="ic" data-edit="tx:${esc(t.id)}" title="עריכה">✏️</button>${t.sp ? `<button class="ic" data-unsplit="${esc(t.id)}" title="ביטול פיצול">↩️</button>` : `<button class="ic" data-split="${esc(t.id)}" title="פיצול לכמה סעיפים">✂️</button><button class="ic" data-dup="${esc(t.id)}" title="שכפול">⧉</button>`}${delBtn('tx', esc(t.id))}</td>` : ''}</tr>`).join('')}</table></div>${rows.length > txf.limit ? `<p><button class="b sec" id="tx-more">הצג עוד (${rows.length - txf.limit} נוספות)</button></p>` : ''}` : '<p class="mut">אין תנועות להצגה. אפשר להפעיל את מזרק, או לייבא קובץ בלשונית "עוד".</p>'}
+  ${rows.length ? `<div class="scroll"><table><tr>${canEdit() ? '<th></th>' : ''}<th>תאריך</th><th>חשבון</th><th>תיאור</th><th>סכום</th><th>סעיף</th>${canEdit() ? '<th></th>' : ''}</tr>${rows.slice(0, txf.limit).map(t => `<tr>${canEdit() ? `<td><input type="checkbox" data-sel="${esc(t.id)}" ${txSel.has(t.id) ? 'checked' : ''}></td>` : ''}<td>${dBoth(t.date)}</td><td>${esc(bankOf(t))}</td><td>${esc(t.note || '')}${t.tags ? ` <span class="mut">#${esc(String(t.tags).split(',').map(x => x.trim()).filter(Boolean).join(' #'))}</span>` : ''}${isDup(t) ? ` <span class="mut">(${t.sp ? 'פוצלה לכמה סעיפים למטה' : t.nb ? 'סומנה כלא נספרת בתקציב' : hiddenBanks().includes(bankOf(t)) ? 'חשבון מוסתר' : t.tr ? 'העברה בין החשבונות שלך' : 'מכוסה בפירוט הכרטיס'}, לא נספר)</span>` : ''}</td><td class="n ${t.type === 'income' ? 'good' : 'bad'}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</td><td>${canEdit() ? `<select data-txcat="${esc(t.id)}" style="min-width:130px" ${!t.cat && !isDup(t) ? 'class="uncls"' : ''}>${opts(t)}</select>${!t.cat && !isDup(t) ? '<div class="bad" style="font-size:.8rem">● לסווג</div>' : ''}${!isDup(t) ? `<select data-txth="${esc(t.id)}" style="min-width:130px;margin-top:4px;font-size:.85rem" title="האם התנועה נספרת במעשרות">${mzTxTitheOpts(t.tithe)}</select>` : ''}` : esc(t.cat || '—')}</td>${canEdit() ? `<td><button class="ic" data-edit="tx:${esc(t.id)}" title="עריכה">✏️</button>${t.sp ? `<button class="ic" data-unsplit="${esc(t.id)}" title="ביטול פיצול">↩️</button>` : `<button class="ic" data-split="${esc(t.id)}" title="פיצול לכמה סעיפים">✂️</button><button class="ic" data-dup="${esc(t.id)}" title="שכפול">⧉</button>`}${delBtn('tx', esc(t.id))}</td>` : ''}</tr>`).join('')}</table></div>${rows.length > txf.limit ? `<p><button class="b sec" id="tx-more">הצג עוד (${rows.length - txf.limit} נוספות)</button></p>` : ''}` : '<p class="mut">אין תנועות להצגה. אפשר להפעיל את מזרק, או לייבא קובץ בלשונית "עוד".</p>'}
   <p class="mut">סעיף חדש מוסיפים בלשונית "חודשי" או "שנתי", והוא יופיע כאן ברשימה.</p></div>`;
 };
 /* ---------- ייבוא תנועות מקובץ שהורדו מאתר הבנק או הכרטיס ---------- */
@@ -954,7 +983,7 @@ function bankImport() {
     built = bfRows(table.rows, map, plus);
     const fresh = built.rows.filter(t => !t.dup), dup = built.rows.length - fresh.length;
     m.querySelector('#bf-prev').innerHTML = built.rows.length ? `<h3>מה ייובא</h3><p>${fresh.length} חדשות${dup ? `, ${dup} כבר קיימות (לא ייובאו)` : ''}${built.skipped.length ? `, ${built.skipped.length} שורות בלי תאריך או סכום דולגו` : ''}</p>
-      <div class="scroll"><table><tr><th>תאריך</th><th>תיאור</th><th>סכום</th><th></th></tr>${built.rows.slice(0, 60).map(t => `<tr${t.dup ? ' style="opacity:.5"' : ''}><td>${esc(t.date)}</td><td>${esc(t.note)}</td><td class="${t.type === 'income' ? 'good' : 'bad'}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</td><td>${t.dup ? 'כבר קיימת' : 'חדשה'}</td></tr>`).join('')}</table></div>${built.rows.length > 60 ? `<p class="mut">מוצגות 60 הראשונות</p>` : ''}` : '<p class="bad">לא נמצאו תנועות. בדקו שהעמודות מזוהות נכון.</p>';
+      <div class="scroll"><table><tr><th>תאריך</th><th>תיאור</th><th>סכום</th><th></th></tr>${built.rows.slice(0, 60).map(t => `<tr${t.dup ? ' style="opacity:.5"' : ''}><td>${dBoth(t.date)}</td><td>${esc(t.note)}</td><td class="${t.type === 'income' ? 'good' : 'bad'}">${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</td><td>${t.dup ? 'כבר קיימת' : 'חדשה'}</td></tr>`).join('')}</table></div>${built.rows.length > 60 ? `<p class="mut">מוצגות 60 הראשונות</p>` : ''}` : '<p class="bad">לא נמצאו תנועות. בדקו שהעמודות מזוהות נכון.</p>';
     m.querySelector('#bf-ok').disabled = !fresh.length;
   };
   const run = text => {
@@ -1001,7 +1030,7 @@ function transfers() {
     m.querySelector('#tr-list').innerHTML = pairs.length ? `<div class="scroll"><table><tr><th></th><th>יצא מ</th><th>נכנס ל</th><th>סכום</th><th>תאריכים</th></tr>${pairs.map(([o, i], n) => `<tr><td><input type="checkbox" data-trp="${n}" checked></td><td>${esc(bankOf(o))}</td><td>${esc(bankOf(i))}</td><td class="n">${fmt(o.amount)}</td><td>${esc(String(o.date).slice(5))} ← ${esc(String(i.date).slice(5))}</td></tr>`).join('')}</table></div>` : '<p class="mut">לא נמצאו זוגות חשודים.</p>';
     m.querySelector('#tr-ok').disabled = !pairs.length;
     const done = trMarked();
-    m.querySelector('#tr-done').innerHTML = done.length ? `<h3>מסומנות כהעברה (${done.length})</h3><div class="scroll"><table>${done.slice(0, 50).map(g => `<tr><td>${esc(g.map(bankOf).join(' ← '))}</td><td class="n">${fmt(g[0].amount)}</td><td>${esc(String(g[0].date).slice(0, 10))}</td><td><button class="ic" data-trun="${esc(g[0].tr)}" title="ביטול סימון">↩️</button></td></tr>`).join('')}</table></div>` : '';
+    m.querySelector('#tr-done').innerHTML = done.length ? `<h3>מסומנות כהעברה (${done.length})</h3><div class="scroll"><table>${done.slice(0, 50).map(g => `<tr><td>${esc(g.map(bankOf).join(' ← '))}</td><td class="n">${fmt(g[0].amount)}</td><td>${dBoth(g[0].date)}</td><td><button class="ic" data-trun="${esc(g[0].tr)}" title="ביטול סימון">↩️</button></td></tr>`).join('')}</table></div>` : '';
     m.querySelectorAll('[data-trun]').forEach(b => b.onclick = () => { S.data.tx.filter(t => t.tr === b.dataset.trun).forEach(t => { const { tr, ...rest } = t; put('tx', rest); }); toast('הסימון בוטל'); draw(); render(); });
   };
   m.querySelector('#tr-no').onclick = () => m.remove();
@@ -1033,7 +1062,7 @@ function dupFinder() {
   let pairs = [];
   const draw = () => {
     pairs = dupPairs();
-    m.querySelector('#dp-list').innerHTML = pairs.length ? `<p><b>${pairs.length}</b> כפילויות חשודות</p><div class="scroll"><table><tr><th></th><th>מהייבוא</th><th>מהבנק</th><th>סכום</th></tr>${pairs.map(([i, b], n) => `<tr><td><input type="checkbox" data-dpp="${n}" checked></td><td>${esc(String(i.date).slice(0, 10))} · ${esc(i.note || '')}${i.cat ? ' · <span class="mut">' + esc(i.cat) + '</span>' : ''}</td><td>${esc(String(b.date).slice(0, 10))} · ${esc(b.note || '')}${b.cat ? ' · <span class="mut">' + esc(b.cat) + '</span>' : ''}</td><td class="n">${fmt(i.amount)}</td></tr>`).join('')}</table></div>` : '<p>לא נמצאו כפילויות.</p>';
+    m.querySelector('#dp-list').innerHTML = pairs.length ? `<p><b>${pairs.length}</b> כפילויות חשודות</p><div class="scroll"><table><tr><th></th><th>מהייבוא</th><th>מהבנק</th><th>סכום</th></tr>${pairs.map(([i, b], n) => `<tr><td><input type="checkbox" data-dpp="${n}" checked></td><td>${dBoth(i.date)} · ${esc(i.note || '')}${i.cat ? ' · <span class="mut">' + esc(i.cat) + '</span>' : ''}</td><td>${dBoth(b.date)} · ${esc(b.note || '')}${b.cat ? ' · <span class="mut">' + esc(b.cat) + '</span>' : ''}</td><td class="n">${fmt(i.amount)}</td></tr>`).join('')}</table></div>` : '<p>לא נמצאו כפילויות.</p>';
     m.querySelector('#dp-ok').disabled = !pairs.length;
     const hidden = S.data.tx.filter(t => !t.del && t.dupOf);
     m.querySelector('#dp-done').innerHTML = hidden.length ? `<h3>מוסתרות (${hidden.length})</h3><p><button class="b sec" id="dp-undo-all">שחזור כל המוסתרות</button></p>` : '';
@@ -1072,7 +1101,7 @@ V.imp = () => {
   ${impMonthsCard()}
   <div class="card"><h3>${all.length} תנועות בדף הייבוא</h3>
   <div class="row"><input id="imp-q" placeholder="חיפוש בתיאור או בסעיף" value="${esc(impf.q)}">${canEdit() && all.length ? '<button class="b sec" id="imp-cats">העבר סעיפים לתנועות בנק תואמות</button> <button class="b sec" id="imp-back">החזר לספירה את הנבחרות</button> <button class="b red" id="imp-del">מחק את הנבחרות</button>' : ''}</div>
-  ${rows.length ? `<div class="scroll"><table><tr><th><input type="checkbox" id="imp-all"></th><th>תאריך</th><th>תיאור</th><th>סכום</th><th>סעיף</th><th></th></tr>${rows.slice(0, impf.limit).map(t => `<tr><td><input type="checkbox" data-imp="${t.id}"></td><td>${esc(String(t.date).slice(0, 10))}</td><td>${esc(t.note || '')}</td><td class="n">${t.type === 'income' ? '' : '-'}${fmt(t.amount)}</td><td>${esc(t.cat || '')}</td><td>${canEdit() ? `<button class="ic" data-impedit="${t.id}" title="עריכה">✏️</button>` : ''}</td></tr>`).join('')}</table></div>${rows.length > impf.limit ? `<p><button class="b sec" id="imp-more">הצג עוד (${rows.length - impf.limit})</button></p>` : ''}` : '<p class="mut">אין תנועות בדף הייבוא.</p>'}</div>`;
+  ${rows.length ? `<div class="scroll"><table><tr><th><input type="checkbox" id="imp-all"></th><th>תאריך</th><th>תיאור</th><th>סכום</th><th>סעיף</th><th></th></tr>${rows.slice(0, impf.limit).map(t => `<tr><td><input type="checkbox" data-imp="${t.id}"></td><td>${dBoth(t.date)}</td><td>${esc(t.note || '')}</td><td class="n">${t.type === 'income' ? '' : '-'}${fmt(t.amount)}</td><td>${esc(t.cat || '')}</td><td>${canEdit() ? `<button class="ic" data-impedit="${t.id}" title="עריכה">✏️</button>` : ''}</td></tr>`).join('')}</table></div>${rows.length > impf.limit ? `<p><button class="b sec" id="imp-more">הצג עוד (${rows.length - impf.limit})</button></p>` : ''}` : '<p class="mut">אין תנועות בדף הייבוא.</p>'}</div>`;
 };
 function impMonthsCard() {
   const ms = impMonths(); if (!ms.length) return '';
@@ -1185,7 +1214,7 @@ function dupNotice(ym) {
 function dupSameMonth() {
   const groups = suspectDups().sort((a, b) => ymOf(b[0]).localeCompare(ymOf(a[0])));
   const m = modal(`<h2>תנועות שנראות כפולות</h2><p class="mut">אותו חשבון, סכום ותיאור באותו חודש. תנועות זהות לגמרי יכולות להיות אמיתיות (למשל שתי קניות זהות באותו יום), ולכן ההחלטה שלך: להסתיר את ההעתק מהספירה (אפשר לבטל בדף הייבוא או בכפתור הכפילויות), או לסמן שזו לא כפילות.</p>
-    ${groups.length ? `<div class="scroll"><table><tr><th>חודש</th><th>תיאור</th><th>סכום</th><th>תאריכים</th><th></th></tr>${groups.slice(0, 80).map((a, i) => `<tr><td>${ymOf(a[0]).slice(5)}/${ymOf(a[0]).slice(0, 4)}</td><td>${esc(a[0].note || '')} <span class="mut">${esc(bankOf(a[0]))}</span></td><td class="n">${fmt(+a[0].amount)} ×${a.length}</td><td>${a.map(t => esc(String(t.date).slice(8, 10) + '/' + String(t.date).slice(5, 7))).join(', ')}</td><td><button class="b sec" data-sd-hide="${i}">הסתר העתקים</button> <button class="b sec" data-sd-ok="${i}">לא כפילות</button></td></tr>`).join('')}</table></div>${groups.length > 80 ? `<p class="mut">מוצגות 80 הראשונות מתוך ${groups.length}.</p>` : ''}` : '<p>לא נמצאו.</p>'}
+    ${groups.length ? `<div class="scroll"><table><tr><th>חודש</th><th>תיאור</th><th>סכום</th><th>תאריכים</th><th></th></tr>${groups.slice(0, 80).map((a, i) => `<tr><td>${ymOf(a[0]).slice(5)}/${ymOf(a[0]).slice(0, 4)}</td><td>${esc(a[0].note || '')} <span class="mut">${esc(bankOf(a[0]))}</span></td><td class="n">${fmt(+a[0].amount)} ×${a.length}</td><td>${a.map(t => dBoth(t.date)).join(', ')}</td><td><button class="b sec" data-sd-hide="${i}">הסתר העתקים</button> <button class="b sec" data-sd-ok="${i}">לא כפילות</button></td></tr>`).join('')}</table></div>${groups.length > 80 ? `<p class="mut">מוצגות 80 הראשונות מתוך ${groups.length}.</p>` : ''}` : '<p>לא נמצאו.</p>'}
     <div class="row" style="margin-top:12px"><button class="b sec" id="sd-close">סגירה</button></div>`);
   m.querySelector('#sd-close').onclick = () => { m.remove(); render(); };
   m.querySelectorAll('[data-sd-hide]').forEach(b => b.onclick = () => { const a = groups[+b.dataset.sdHide]; a.slice(1).forEach(t => put('tx', { ...t, dupOf: a[0].id })); toast(`הוסתרו ${a.length - 1} העתקים`); b.closest('tr').remove(); });
@@ -1466,7 +1495,7 @@ function bindCats() {
   const R = $('#app'), find = key => { const [c, id] = key.split('|'); return { c, x: live(c).find(r => r.id === id) }; };
   $('#cats-back')?.addEventListener('click', () => { tab = 'cls'; render(); scrollTo(0, 0); });
   $('#cats-rules')?.addEventListener('click', rulesModal);
-  R.querySelectorAll('[data-cth]').forEach(el => el.onchange = () => { mzSetCatTithe(el.dataset.cth, el.value); save(); toast('נשמר: ' + (el.value === 'none' ? 'לא נספרת במעשרות' : MZ_CLASSES[el.value] || 'ברירת מחדל')); });
+  R.querySelectorAll('[data-cth]').forEach(el => el.onchange = () => { mzSetCatTithe(el.dataset.cth, el.value); save(); toast('נשמר: ' + (el.value === 'none' ? 'לא נספרת במעשרות' : MZ_CLASSES[el.value] || MZ_SKIP[el.value] || 'ברירת מחדל')); });
   R.querySelectorAll('[data-cx]').forEach(el => el.onchange = async () => {
     const [c, id, w] = el.dataset.cx.split('|'), x = live(c).find(r => r.id === id);
     if (!x) return toast('הקטגוריה לא נמצאה, נסו לרענן');
@@ -1715,7 +1744,7 @@ function mz() {
 }
 let mzAdd = 'income', mzHist = { tf: 'all', q: '', pft: 'none', year: null, month: null };
 const MZ_CLASSES = { income: 'הכנסה חייבת במעשרות', payment: 'תרומה', payRec: 'תרומה קבועה' };
-const mzTitheOpts = (sel = '', first = 'ברירת מחדל (הכנסה חייבת, הוצאה רגילה)') => `<option value="">${first}</option><option value="none" ${sel === 'none' ? 'selected' : ''}>לא נספרת במעשרות</option>${Object.entries(MZ_CLASSES).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('')}`;
+const mzTitheOpts = (sel = '', first = 'ברירת מחדל (הכנסה חייבת, הוצאה רגילה)') => `<option value="">${first}</option><option value="none" ${sel === 'none' ? 'selected' : ''}>לא נספרת במעשרות</option>${Object.entries(MZ_CLASSES).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v}</option>`).join('')}<option value="biz" ${sel === 'biz' ? 'selected' : ''}>כלולה בהכנסות העסק</option>`;
 const mzTxTitheOpts = sel => mzTitheOpts(sel, '🌾 מעשרות: לפי כלל / ברירת מחדל');
 // <mz-from> "תקופות בלי תנועות חשבון" (settings.maaser.noTx = [{ from, to }], ריק = בלי גבול) וייבוא נתונים ישנים. פונקציות בלי מצב, נבדקות ב-budget/tests/test_maaser_from.py.
 // בתוך תקופה: תנועות החשבון לא נספרות, ורשומות מיובאות או ידניות נספרות תמיד. מחוץ לתקופות: כמו תמיד, ורשומה מיובאת (imp) מסומנת ולא נספרת (שמותיה שונים מהבנק, ולכן אין זיהוי כפילות). בלי תקופות: הכול כמו קודם
@@ -1748,22 +1777,206 @@ function mzImpRows(rows, map, defType, existing, txs, ranges) {
   return { rows: out, skipped };
 }
 // </mz-from>
+// <mz-cls> שיוך תנועות למעשרות: חלק מהסכום ותאריך מטקסט חופשי. פונקציות בלי מצב, נבדקות ב-budget/tests/test_maaser_from.py
+// lim = { m: 'fixed' | 'upto' | 'above', v }: fixed/upto = רק עד הסכום הזה נספר, above = רק מה שמעל הסכום נספר
+const mzLimAmt = (amt, lim) => { const v = +((lim || {}).v) || 0; if (!lim || !lim.m || !(v > 0)) return amt; return lim.m === 'above' ? Math.max(0, Math.round((amt - v) * 100) / 100) : Math.min(amt, v); };
+const MZ_HMN = { 'ניסן': 1, 'אייר': 2, 'סיון': 3, 'סיוון': 3, 'תמוז': 4, 'מנחם אב': 5, 'אב': 5, 'אלול': 6, 'תשרי': 7, 'מרחשוון': 8, 'מרחשון': 8, 'חשוון': 8, 'חשון': 8, 'כסליו': 9, 'כסלו': 9, 'טבת': 10, 'שבט': 11, 'אדר א': 12, 'אדר ב': 13, 'אדר': 12 };
+const MZ_GEM = { 'א': 1, 'ב': 2, 'ג': 3, 'ד': 4, 'ה': 5, 'ו': 6, 'ז': 7, 'ח': 8, 'ט': 9, 'י': 10, 'כ': 20, 'ל': 30 };
+function mzWhenParts(when) { // 'כ"ה חשון' -> { d: 25, m: 8 }. בלי חודש מזוהה: null. בלי יום: יום 1
+  const s = ' ' + String(when || '').replace(/["'״׳`]/g, '').replace(/[^א-ת0-9 ]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  let m = 0, before = '';
+  for (const n of Object.keys(MZ_HMN).sort((a, b) => b.length - a.length)) { const i = s.indexOf(' ' + n + ' '); if (i >= 0) { m = MZ_HMN[n]; before = s.slice(0, i).trim(); break; } }
+  if (!m) return null;
+  const tok = before.split(' ')[0] || '', d = /^[א-ל]{1,2}$/.test(tok) ? [...tok].reduce((a, c) => a + (MZ_GEM[c] || 0), 0) : 0;
+  return { d: d >= 1 && d <= 30 ? d : 1, m };
+}
+// </mz-cls>
+// תאריך בכל מקום: עברי (העיקר) ולועזי לידו
+const dBoth = iso => { const d = String(iso || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${esc(mzHebStr(d))} <small class="mut">${d.slice(8)}/${d.slice(5, 7)}/${d.slice(2, 4)}</small>` : esc(iso || ''); };
+const MZ_SKIP = { none: 'לא נספרת במעשרות', biz: 'כלולה בהכנסות העסק', same: 'אותו דבר כמו רשומה אחרת' };
+const mzStrict = () => mz().strict !== false; // ברירת מחדל: תנועה נספרת רק אחרי שהוגדרה
+const mzTRules = () => (mz().trules || []).map(r => ({ ...r, nk: normNote(r.key) })).filter(r => r.nk && r.tithe).sort((a, b) => b.nk.length - a.nk.length);
+// איך תנועת בנק נספרת: לפי התנועה, כלל מעשרות לפי שם, כלל סיווג, סעיף, ובלי מצב "רק מה שהוגדר" גם ברירת המחדל הישנה
+function mzClassOf(t, tr = mzTRules(), rl = ruleList(), cats = mz().cats || {}) {
+  const n = normNote(t.note), x = tr.find(q => n.includes(q.nk)), r = rl.find(q => n.includes(q.nk));
+  if (t.tithe) return { k: t.tithe, lim: t.titheLim || null, same: t.titheSame || '', src: 'tx' };
+  if (x) return { k: x.tithe, lim: x.lim || null, same: x.same || '', src: 'rule', rule: x };
+  if (r && r.tithe) return { k: r.tithe, lim: null, same: '', src: 'crule' };
+  if (cats[t.cat]) return { k: cats[t.cat], lim: null, same: '', src: 'cat' };
+  return { k: mzStrict() ? '' : (t.type === 'income' ? 'income' : ''), lim: null, same: '', src: 'def' };
+}
+// תנועות שעוד לא שויכו (רק במצב "רק מה שהוגדר"). בתקופה בלי תנועות חשבון לא צריך לשייך
+function mzPending() {
+  if (!mzStrict()) return [];
+  const tr = mzTRules(), rl = ruleList(), cats = mz().cats || {}, nb = nbCats(), from = mzRanges(mz());
+  return live('tx').filter(t => !nb.includes(t.cat) && +t.amount > 0 && mzTxIn(effDate(t), from) && !mzClassOf(t, tr, rl, cats).k);
+}
+// תאריך של הזמנה או הוצאה של עסק: השדה date, אחרת מהטקסט החופשי ("כ"ה חשון") והשנה ("תשפ"ו")
+function bizDateOf(x) {
+  if (x.date) return String(x.date).slice(0, 10);
+  const p = mzWhenParts(x.when), y = hebNum(x.year); if (!p || !y) return '';
+  const mm = p.m === 13 && !MH.leap(y) ? 12 : p.m;
+  return MH.rdISO(MH.toRD(y, mm, Math.min(p.d, MH.md(y, mm))));
+}
+const mzBizFrom = () => mz().bizFrom || MH.rdISO(MH.toRD(5786, 7, 1)); // ברירת מחדל: מתשרי תשפ"ו
+// הכנסות העסקים לפי חודש עברי: מה ששולם פחות ההוצאות על ההזמנות ופחות הוצאות העסק. הזמנה שלא שולמה מופיעה בהערה
+function mzBizRows() {
+  const m = mz(); if (m.bizCount === false) return [];
+  const from = mzBizFrom(), t = today(), g = {};
+  const slot = (bz, x) => {
+    const d = bizDateOf(x);
+    if (d) { if (d < from) return null; const h = MH.fromISO(d), last = MH.rdISO(MH.toRD(h.year, h.month, MH.md(h.year, h.month))); return { key: bz.id + '-' + h.year + '-' + h.month, date: last > t ? t : last, label: `${MZ_HM[h.month]} ${MH.num(h.year % 1000)}` }; }
+    const y = hebNum(x.year); if (!y) return null; const end = MH.rdISO(MH.toRD(y + 1, 7, 1) - 1); if (end < from) return null;
+    return { key: bz.id + '-' + y + '-0', date: end > t ? t : end, label: `${hebLabel(y)}, בלי תאריך מדויק` };
+  };
+  const at = (bz, x) => { const s = slot(bz, x); if (!s) return null; return g[s.key] = g[s.key] || { ...s, bz, net: 0, un: 0, unN: 0, n: 0 }; };
+  for (const bz of live('bizs')) {
+    if ((m.bizOff || []).includes(bz.id)) continue;
+    live('orders').filter(o => o.biz === bz.id).forEach(o => { const a = at(bz, o); if (!a) return; if (o.paid) { a.net += (+o.amount || 0) - (+o.cost || 0); a.n++; } else { a.un += +o.amount || 0; a.unN++; } });
+    live('bizExp').filter(e => e.biz === bz.id).forEach(e => { const a = at(bz, e); if (a) a.net -= +e.amount || 0; });
+  }
+  return Object.entries(g).filter(([, a]) => a.net || a.unN).map(([k, a]) => ({ id: 'biz-' + k, date: a.date, type: 'income', amount: Math.round(a.net * 100) / 100, description: `${a.bz.name}: ${a.label}`, note: `נטו מדף העסק (${a.n} הזמנות ששולמו)` + (a.unN ? ` · לא שולמו ${a.unN} הזמנות, ${fmt(a.un)}` : ''), fromBiz: true }));
+}
+/* ---------- לשונית "שיוך": כל תנועה מהבנק מקבלת הגדרה, לתנועה אחת או לכל התנועות באותו שם ---------- */
+let mzCls = { f: 'pend', ty: 'all', q: '', scope: 'tx' }, mzNagged = false;
+const mzPendBanner = () => { const n = mzPendN(); return n ? `<div class="alert" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🧩 יש ${n} תנועות שעוד לא שויכו, והן לא נספרות במעשרות עד שתגדיר אותן. <button class="b" data-sub="maaser:cls">לשיוך עכשיו</button></div>` : ''; };
+const MZ_BTN_INC = [['income', '💰 הכנסה למעשר'], ['biz', '🎨 כלולה בעסק'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת']];
+const MZ_BTN_EXP = [['payment', '🕊️ תרומה'], ['payRec', '🔁 תרומה קבועה'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת']];
+const mzClsLabel = c => (MZ_CLASSES[c.k] || MZ_SKIP[c.k] || 'עוד לא שויכה') + (c.k === 'same' && c.same ? ': ' + c.same : '') + (c.lim ? ` · ${c.lim.m === 'above' ? 'רק מה שמעל' : c.lim.m === 'upto' ? 'רק עד' : 'רק'} ${fmt(c.lim.v)}` : '') + (c.src === 'rule' ? ' · לפי שם קבוע' : c.src === 'cat' ? ' · לפי הסעיף' : c.src === 'crule' ? ' · לפי כלל סיווג' : '');
+function mzClsView() {
+  const tr = mzTRules(), rl = ruleList(), cats = mz().cats || {}, nb = nbCats(), q = mzCls.q.trim(), ed = canEdit();
+  const all = live('tx').filter(t => !nb.includes(t.cat) && +t.amount > 0).map(t => ({ t, c: mzClassOf(t, tr, rl, cats) })), pend = all.filter(x => !x.c.k).length;
+  const rows = all.filter(x => (mzCls.f === 'pend' ? !x.c.k : mzCls.f === 'done' ? !!x.c.k : true) && (mzCls.ty === 'all' || (mzCls.ty === 'inc') === (x.t.type === 'income')) && (!q || (x.t.note || '').includes(q) || (x.t.cat || '').includes(q))).sort((a, b) => String(b.t.date).localeCompare(String(a.t.date)));
+  const chip = (on, attr, l) => `<button class="chip ${on ? 'active' : ''}" ${attr}>${l}</button>`;
+  return `<div class="card"><h3 style="margin-top:0">🧩 שיוך תנועות למעשרות</h3>
+  <p class="mut">${mzStrict() ? 'תנועה מהבנק נספרת במעשרות רק אחרי שתבחר מה היא.' : 'כרגע כל הכנסה נספרת מעצמה. אפשר לשנות בהגדרות.'} בוחרים ליד כל תנועה, או מסמנים כמה תנועות ובוחרים פעם אחת בתחתית הדף.</p>
+  <div class="chip-row">${chip(mzCls.f === 'pend', 'data-mzc-f="pend"', `לשיוך (${pend})`)}${chip(mzCls.f === 'done', 'data-mzc-f="done"', 'שויכו')}${chip(mzCls.f === 'all', 'data-mzc-f="all"', 'הכל')}</div>
+  <div class="chip-row" style="margin-top:6px">${chip(mzCls.ty === 'all', 'data-mzc-t="all"', 'הכנסות והוצאות')}${chip(mzCls.ty === 'inc', 'data-mzc-t="inc"', '💰 הכנסות')}${chip(mzCls.ty === 'exp', 'data-mzc-t="exp"', '💸 הוצאות')}</div>
+  <input class="form-input" id="mzc-q" placeholder="חיפוש לפי שם או סעיף" value="${esc(mzCls.q)}" style="margin:8px 0">
+  ${ed ? `<div class="mz-row" style="gap:10px;flex-wrap:wrap"><b style="font-size:.85em">כל בחירה נשמרת:</b><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="tx" ${mzCls.scope === 'tx' ? 'checked' : ''}> רק לתנועה הזו</label><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="name" ${mzCls.scope === 'name' ? 'checked' : ''}> לכל התנועות בשם הזה, גם בעתיד</label></div>` : ''}</div>
+  ${mzImpCard(q, ed)}
+  ${rows.length ? `<div class="hist-list">${rows.slice(0, 300).map(({ t, c }) => { const inc = t.type === 'income';
+    return `<div class="hist-item"${c.k === 'none' ? ' style="opacity:.6"' : ''}>${ed ? `<input type="checkbox" data-mzc-sel="${esc(t.id)}" aria-label="סימון" style="margin-inline-end:6px">` : ''}<div class="h-body"><div class="h-desc">${esc(t.note || t.cat || 'תנועה')}</div><div class="h-meta">${dBoth(effDate(t))} · ${esc(bankOf(t))}${t.cat ? ' · ' + esc(t.cat) : ''}</div>
+    <div class="h-meta" style="${c.k ? '' : 'color:#B26A00;font-weight:700'}">${esc(mzClsLabel(c))}</div>
+    ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${(inc ? MZ_BTN_INC : MZ_BTN_EXP).map(([k, l]) => `<button class="btn ${c.k === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-mzc="${k}:${esc(t.id)}">${l}</button>`).join('')}<button class="btn btn-sec btn-sm" data-mzc="lim:${esc(t.id)}">✂️ רק חלק מהסכום</button>${c.src === 'tx' || c.src === 'rule' ? `<button class="btn btn-sec btn-sm" data-mzc="clear:${esc(t.id)}">↩ ביטול</button>` : ''}</div>` : ''}</div>
+    <div class="h-right"><div class="h-amt ${inc ? 'inc' : 'pay'}">${inc ? '+' : '-'}${fmt(t.amount)}</div></div></div>`; }).join('')}</div>${rows.length > 300 ? `<p class="mut">מוצגות 300 מתוך ${rows.length}. אפשר לצמצם בחיפוש.</p>` : ''}` : `<div class="empty"><div class="empty-icon">✅</div><div class="empty-txt">${mzCls.f === 'pend' ? 'כל התנועות שויכו' : 'אין תנועות תואמות'}</div></div>`}
+  ${ed && rows.length ? `<div class="card" style="position:sticky;bottom:0;z-index:2"><b>לתנועות שסימנתי (<span id="mzc-n">0</span>):</b><div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${[['income', '💰 הכנסה למעשר'], ['payment', '🕊️ תרומה'], ['payRec', '🔁 תרומה קבועה'], ['biz', '🎨 כלולה בעסק'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת'], ['lim', '✂️ רק חלק מהסכום']].map(([k, l]) => `<button class="btn btn-sec btn-sm" data-mzc-bulk="${k}">${l}</button>`).join('')}</div></div>` : ''}
+  ${mzTRulesCard()}`;
+}
+// רשומות שיובאו מהתוסף הישן: נכנסות לא משויכות, ונספרות רק אחרי שתבחר
+const MZ_IMP_BTN = [['count', '✅ לספור'], ['same', '🔗 כבר מופיע בבנק'], ['none', '🚫 לא לספור']];
+const mzImpLabel = e => e.pend ? 'עוד לא שויכה' : e.skip === 'same' ? (e.sameTx ? (() => { const t = S.data.tx.find(x => x.id === e.sameTx); return t ? `כבר מופיע בבנק: ${t.note || t.cat || ''} · ${String(t.date).slice(0, 10)} (לא נספר)` : 'כבר מופיע בבנק (לא נספר)'; })() : 'כבר מופיע בבנק (לא נספר)') : e.skip ? 'לא נספר' : (e.type === 'income' ? 'נספר כהכנסה' : 'נספר כתרומה');
+// רמזים לרשומה מהתוסף: תנועת הבנק הקרובה ביותר באותו סכום ובאותו כיוון (עד 45 יום ממנה, עם הפרש הימים),
+// או שהיא מלפני שתנועות הבנק התחילו. הרמז רק מציע: מה לעשות בוחר המשתמש
+const MZ_TWIN_DAYS = 45;
+function mzImpTwin(e, txs) {
+  const ty = e.type === 'income' ? 'income' : 'expense', d = Date.parse(e.date + 'T00:00:00Z'); let best = null;
+  for (const t of txs) {
+    if (t.type !== ty || !t.date || Math.abs(+t.amount - +e.amount) >= 0.01) continue;
+    const days = Math.round((Date.parse(String(t.date).slice(0, 10) + 'T00:00:00Z') - d) / 864e5);
+    if (Math.abs(days) <= MZ_TWIN_DAYS && (!best || Math.abs(days) < Math.abs(best.days))) best = { t, days };
+  }
+  return best;
+}
+const mzDaysTxt = n => n === 0 ? 'באותו יום' : `${Math.abs(n)} ימים ${n > 0 ? 'אחרי' : 'לפני'}`;
+const mzFirstTx = txs => txs.reduce((a, t) => (t.date && (!a || t.date < a) ? t.date : a), null);
+function mzImpPre(txs) { const f = mzFirstTx(txs); return f ? S.data.tithes.filter(e => e.rev && e.pend && e.date < f) : []; }
+function mzImpCard(q, ed) {
+  const all = S.data.tithes.filter(e => e.rev);
+  if (!all.length) return '';
+  const pend = all.filter(e => e.pend).length, txs = live('tx'), first = mzFirstTx(txs), pre = mzImpPre(txs);
+  const rows = all.filter(e => (mzCls.f === 'pend' ? e.pend : mzCls.f === 'done' ? !e.pend : true) && (mzCls.ty === 'all' || (mzCls.ty === 'inc') === (e.type === 'income')) && (!q || (e.description || '').includes(q) || (e.note || '').includes(q))).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return `<div class="card"><h3 style="margin-top:0">📥 רשומות מהתוסף הישן${pend ? ` (${pend} לשיוך)` : ''}</h3>
+  <p class="mut">רשומה מהתוסף נספרת רק אחרי שתבחר. אם אותה הכנסה או תרומה כבר מופיעה בתנועות הבנק, בחר "כבר מופיע בבנק" כדי שלא תיספר פעמיים.</p>
+  ${ed && pre.length ? `<p><button class="btn btn-pri btn-sm" data-mzi-pre="1">✅ לספור את כל מה שלפני הבנק (${pre.length})</button> <span class="mut" style="font-size:.8em">רשומות מלפני ${dBoth(first)}, כשתנועות הבנק עוד לא נכנסו לאתר</span></p>` : ''}
+  ${rows.length ? `<div class="hist-list">${rows.slice(0, 300).map(e => { const inc = e.type === 'income';
+    return `<div class="hist-item"${e.skip ? ' style="opacity:.6"' : ''}>${ed ? `<input type="checkbox" data-mzi-sel="${esc(e.id)}" aria-label="סימון" style="margin-inline-end:6px">` : ''}<div class="h-body"><div class="h-desc">${esc(e.description || 'רשומה')}</div><div class="h-meta">${dBoth(e.date)} · ${inc ? 'הכנסה' : 'תרומה'}${e.note ? ' · ' + esc(e.note) : ''}</div>
+    <div class="h-meta" style="${e.pend ? 'color:#B26A00;font-weight:700' : ''}">${esc(mzImpLabel(e))}</div>
+    ${e.pend ? (() => { const tw = mzImpTwin(e, txs); return `<div class="h-meta">${first && e.date < first ? '📅 מלפני שתנועות הבנק התחילו' : tw ? `🔎 תנועה באותו סכום בבנק: ${esc(tw.t.note || tw.t.cat || '')} · ${dBoth(String(tw.t.date).slice(0, 10))} (${mzDaysTxt(tw.days)})` : 'לא נמצאה בבנק תנועה באותו סכום'}</div>`; })() : ''}
+    ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${e.pend ? MZ_IMP_BTN.map(([k, l]) => `<button class="btn btn-sec btn-sm" data-mzi="${k}:${esc(e.id)}">${l}</button>`).join('') + `<button class="btn btn-sec btn-sm" data-mzi-find="${esc(e.id)}">🔍 לחפש בבנק</button>` : `<button class="btn btn-sec btn-sm" data-mzi="undo:${esc(e.id)}">↩ ביטול הבחירה</button>`}</div>` : ''}</div>
+    <div class="h-right"><div class="h-amt ${inc ? 'inc' : 'pay'}">${inc ? '+' : '-'}${fmt(e.amount)}</div></div></div>`; }).join('')}</div>${rows.length > 300 ? `<p class="mut">מוצגות 300 מתוך ${rows.length}. אפשר לצמצם בחיפוש.</p>` : ''}
+  ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:6px"><b style="font-size:.85em">לרשומות שסימנתי (<span id="mzi-n">0</span>):</b>${MZ_IMP_BTN.map(([k, l]) => `<button class="btn btn-sec btn-sm" data-mzi-bulk="${k}">${l}</button>`).join('')}</div>` : ''}` : `<p class="mut">${mzCls.f === 'pend' ? 'כל הרשומות מהתוסף שויכו ✅' : 'אין רשומות תואמות'}</p>`}</div>`;
+}
+// חיפוש בכל תנועות הבנק, מכל תקופה, לרשומה מהתוסף: ברירת המחדל אותו סכום ואותו כיוון; אפשר לחפש גם לפי סכום אחר או שם
+function mzImpFind(e, txs, q) {
+  const ty = e.type === 'income' ? 'income' : 'expense', d = Date.parse(e.date + 'T00:00:00Z'), qq = String(q || '').trim(), num = qq && !isNaN(+qq.replace(/,/g, '')) ? +qq.replace(/,/g, '') : null;
+  return txs.filter(t => t.type === ty && t.date && (qq ? (num !== null ? Math.abs(+t.amount - num) < 0.01 : (t.note || '').includes(qq) || (t.cat || '').includes(qq)) : Math.abs(+t.amount - +e.amount) < 0.01))
+    .map(t => ({ t, days: Math.round((Date.parse(String(t.date).slice(0, 10) + 'T00:00:00Z') - d) / 864e5) }))
+    .sort((a, b) => Math.abs(a.days) - Math.abs(b.days));
+}
+function mzImpSearch(id) {
+  const e = S.data.tithes.find(x => x.id === id); if (!e) return;
+  const m = modal(`<h2>🔍 לחפש בבנק: ${esc(e.description || '')} · ${fmt(e.amount)}</h2><p class="mut">${dBoth(e.date)} · מחפש בכל התנועות מכל התקופות, כי לפעמים התאריך ברשומה לא מדויק. ריק = אותו סכום.</p>
+    <input class="form-input" id="is-q" placeholder="סכום אחר או שם (למשל: ערבים)" style="width:100%"><div id="is-l" style="margin-top:8px"></div><div class="row" style="margin-top:8px"><button class="b sec" id="is-no">סגירה</button></div>`);
+  const draw = () => { const rs = mzImpFind(e, live('tx'), m.querySelector('#is-q').value);
+    m.querySelector('#is-l').innerHTML = rs.length ? `<div class="scroll" style="max-height:50vh"><table><tr><th>תאריך</th><th>תיאור</th><th>סכום</th><th>הפרש</th><th></th></tr>${rs.slice(0, 200).map(r => `<tr><td>${dBoth(String(r.t.date).slice(0, 10))}</td><td>${esc(r.t.note || r.t.cat || '')}</td><td>${fmt(r.t.amount)}</td><td>${mzDaysTxt(r.days)}</td><td><button class="btn btn-pri btn-sm" data-is-pick="${esc(r.t.id)}">🔗 זה אותו דבר</button></td></tr>`).join('')}</table></div>${rs.length > 200 ? `<p class="mut">מוצגות 200 מתוך ${rs.length}. אפשר לצמצם בחיפוש.</p>` : ''}` : '<p class="mut">לא נמצאו תנועות. אפשר לנסות סכום אחר או שם.</p>';
+    m.querySelectorAll('[data-is-pick]').forEach(b => b.onclick = () => { put('tithes', { ...e, pend: undefined, skip: 'same', sameTx: b.dataset.isPick }); mzSnap(); m.remove(); render(); toast('סומן: כבר מופיע בבנק, לא נספר'); }); };
+  m.querySelector('#is-q').oninput = draw; m.querySelector('#is-no').onclick = () => m.remove(); draw();
+}
+function mzImpSet(ids, k) {
+  let n = 0;
+  ids.forEach(id => { const e = S.data.tithes.find(x => x.id === id); if (!e) return; n++;
+    if (k === 'undo') put('tithes', { ...e, pend: true, skip: undefined, sameTx: undefined });
+    else put('tithes', { ...e, pend: undefined, skip: k === 'count' ? undefined : k }); });
+  mzSnap(); return n;
+}
+function mzTRulesCard() {
+  const rs = mz().trules || []; if (!rs.length) return '';
+  return `<div class="card"><h3 style="margin-top:0">שמות קבועים</h3><p class="mut">תנועה שהשם שלה מכיל את המילים האלה מקבלת את ההגדרה לבד.</p><div class="scroll"><table><tr><th>שם</th><th>מה זה</th><th></th></tr>${rs.map(r => `<tr><td>${esc(r.key)}</td><td>${esc(mzClsLabel({ k: r.tithe, lim: r.lim, same: r.same }))}</td><td>${canEdit() ? `<button class="b red" data-mzc-rdel="${esc(r.id)}">מחיקה</button>` : ''}</td></tr>`).join('')}</table></div></div>`;
+}
+// שמירת הגדרה: לתנועות עצמן, או כשם קבוע שחל על כל התנועות בשם הזה (גם בעתיד)
+function mzClsSet(ids, k, extra = {}) {
+  const txs = ids.map(id => S.data.tx.find(t => t.id === id)).filter(Boolean); if (!txs.length) return;
+  const m = mz(); let rules = false;
+  for (const t of txs) {
+    const key = normNote(t.note);
+    if (mzCls.scope === 'name' && key) {
+      m.trules = m.trules || []; const i = m.trules.findIndex(r => normNote(r.key) === key), r = { id: i >= 0 ? m.trules[i].id : uid(), key, tithe: k, ...(extra.lim ? { lim: extra.lim } : {}), ...(extra.same ? { same: extra.same } : {}) };
+      if (i >= 0) m.trules[i] = r; else m.trules.push(r); rules = true;
+      if (t.tithe) put('tx', { ...t, tithe: undefined, titheLim: undefined, titheSame: undefined });
+    } else put('tx', { ...t, tithe: k, titheLim: extra.lim || undefined, titheSame: extra.same || undefined });
+  }
+  if (rules) save(); mzSnap();
+}
+function mzSameModal(ids) {
+  const names = [...new Set([...S.data.titheRec.map(r => r.description), ...S.data.tithes.map(e => e.description), ...live('bizs').map(b => b.name)].filter(Boolean))].sort();
+  const m = modal(`<h2>🔗 אותו דבר כמו…</h2><p class="mut">התנועה לא תיספר שוב, כי היא כבר רשומה במקום אחר.</p><label for="sm-s">בחירה מהרשימה</label><select id="sm-s"><option value="">—</option>${names.map(n => `<option>${esc(n)}</option>`).join('')}</select><label for="sm-t">או שם אחר</label><input id="sm-t"><div class="row" style="margin-top:10px"><button class="b" id="sm-ok">שמירה</button><button class="b sec" id="sm-no">ביטול</button></div>`);
+  m.querySelector('#sm-no').onclick = () => m.remove();
+  m.querySelector('#sm-ok').onclick = () => { const v = m.querySelector('#sm-t').value.trim() || m.querySelector('#sm-s').value; if (!v) return toast('בוחרים שם או כותבים אחד'); mzClsSet(ids, 'same', { same: v }); m.remove(); render(); toast('נשמר: לא ייספר פעמיים'); };
+}
+function mzLimModal(ids) {
+  ids = [].concat(ids); const txs = ids.map(id => S.data.tx.find(x => x.id === id)).filter(Boolean); if (!txs.length) return;
+  if (new Set(txs.map(x => x.type === 'income')).size > 1) return toast('לחלק מהסכום: סמן רק הכנסות, או רק הוצאות');
+  const t = txs[0], many = txs.length > 1, inc = t.type === 'income', c = mzClassOf(t), l = c.lim || {};
+  const ks = inc ? [['income', 'הכנסה למעשר']] : [['payment', 'תרומה'], ['payRec', 'תרומה קבועה']];
+  const m = modal(`<h2>✂️ רק חלק מהסכום נספר</h2><p class="mut">${many ? `${txs.length} תנועות מסומנות. אותה הגדרה תחול על כל אחת מהן.` : `${esc(t.note || '')} · ${fmt(t.amount)}`}</p><label for="lm-k">מה זה</label><select id="lm-k">${ks.map(([k, x]) => `<option value="${k}" ${c.k === k ? 'selected' : ''}>${x}</option>`).join('')}</select>
+  <label for="lm-m">מה נספר</label><select id="lm-m"><option value="fixed" ${l.m === 'fixed' ? 'selected' : ''}>רק סכום קבוע</option><option value="above" ${l.m === 'above' ? 'selected' : ''}>רק מה שמעל סכום</option><option value="upto" ${l.m === 'upto' ? 'selected' : ''}>רק עד סכום</option></select>
+  <label for="lm-v">הסכום (₪)</label><input id="lm-v" type="number" min="0" step="0.01" value="${esc(l.v ?? '')}"><p class="mut" id="lm-p"></p>
+  <div class="row"><button class="b" id="lm-ok">שמירה</button><button class="b sec" id="lm-no">ביטול</button></div>`);
+  const prev = () => { const v = +m.querySelector('#lm-v').value; const lim = { m: m.querySelector('#lm-m').value, v }, tot = txs.reduce((a, x) => a + +x.amount, 0), cnt = txs.reduce((a, x) => a + mzLimAmt(+x.amount, lim), 0); m.querySelector('#lm-p').textContent = v > 0 ? 'ייספר: ' + fmt(mzR2(cnt)) + ' מתוך ' + fmt(mzR2(tot)) : ''; };
+  m.querySelector('#lm-v').oninput = prev; m.querySelector('#lm-m').onchange = prev; prev();
+  m.querySelector('#lm-no').onclick = () => m.remove();
+  m.querySelector('#lm-ok').onclick = () => { const v = +m.querySelector('#lm-v').value; if (!(v > 0)) return toast('יש להזין סכום'); mzClsSet(txs.map(x => x.id), m.querySelector('#lm-k').value, { lim: { m: m.querySelector('#lm-m').value, v } }); m.remove(); render(); toast(many ? `נשמר ל־${txs.length} תנועות` : 'נשמר'); };
+}
 // תנועות בנק שנספרות במעשרות: לפי התנועה (tx.tithe), הכלל (rules[].tithe), הקטגוריה (settings.maaser.cats), ואחרת ברירת המחדל: כל הכנסה חייבת במעשרות וכל הוצאה רגילה. 'none' מוציא מהספירה. רישום ידני באותו סכום ובטווח 3 ימים נחשב אותה תנועה, ולא נספר פעמיים
 function mzBank() {
-  const cats = mz().cats || {}, rl = ruleList(), out = [];
+  const cats = mz().cats || {}, rl = ruleList(), tr = mzTRules(), out = [];
   const from = mzRanges(mz()), manual = S.data.tithes.filter(e => !mzOffImp(e, from)).map(e => ({ type: e.type, amt: +e.amount, rd: MH.isoRD(e.date), used: false }));
   const nb = nbCats();
   for (const t of live('tx')) { // live כבר מוציא תנועות שלא נספרות בתקציב (העברות, כפילויות, "לא נספרת"), וכאן גם קטגוריות "לא קשור"
     if (nb.includes(t.cat) || !mzTxIn(effDate(t), from)) continue; // בתקופה בלי תנועות חשבון: רק נתונים מיובאים או ידניים
-    const n = normNote(t.note), r = rl.find(x => n.includes(x.nk)), k = t.tithe || (r && r.tithe) || cats[t.cat] || (t.type === 'income' ? 'income' : ''), amt = +t.amount, type = k === 'income' ? 'income' : 'payment';
+    const c = mzClassOf(t, tr, rl, cats), k = c.k, amt = mzLimAmt(+t.amount, c.lim), type = k === 'income' ? 'income' : 'payment';
     if (!MZ_CLASSES[k] || !(amt > 0) || (k === 'income') !== (t.type === 'income')) continue; // 'none' ואי-התאמה בין סוג התנועה לסיווג מוחרגים
     const date = effDate(t), rd = MH.isoRD(date), dup = manual.find(m => !m.used && m.type === type && Math.abs(m.amt - amt) < 0.005 && Math.abs(m.rd - rd) <= 3);
     if (dup) { dup.used = true; continue; }
-    out.push({ id: 'tx-' + t.id, date, type, amount: amt, description: t.note || t.cat || 'תנועת בנק', note: 'מהבנק' + (t.cat ? ' · ' + t.cat : ''), fromTx: true, ...(k === 'payRec' ? { recurringId: 'bank' } : {}) });
+    out.push({ id: 'tx-' + t.id, date, type, amount: amt, description: t.note || t.cat || 'תנועת בנק', note: 'מהבנק' + (t.cat ? ' · ' + t.cat : '') + (c.lim ? ` · נספר רק ${fmt(amt)} מתוך ${fmt(t.amount)}` : ''), fromTx: true, ...(k === 'payRec' ? { recurringId: 'bank' } : {}) });
   }
   return out;
 }
-const mzAll = () => [...S.data.tithes.map(e => mzOffImp(e, mzRanges(mz())) ? { ...e, off: true } : e), ...mzBank()];
+// רשומה מיובאת שעוד לא שויכה (pend) לא נספרת ולא מוצגת; רשומה שסומנה "לא לספור" או "כבר בבנק" (skip) מוצגת ולא נספרת
+const mzPendImp = () => S.data.tithes.filter(e => e.pend);
+const mzPendN = () => mzPending().length + mzPendImp().length;
+const mzAll = () => [...S.data.tithes.filter(e => !e.pend).map(e => e.skip ? { ...e, off: true } : mzOffImp(e, mzRanges(mz())) ? { ...e, off: true } : e), ...mzBank(), ...mzBizRows()];
 function mzTotals() {
   let inc = 0, paid = 0; mzAll().forEach(e => { if (e.off) return; if (e.type === 'income') inc += +e.amount; if (e.type === 'payment') paid += +e.amount; });
   const oblig = inc * mz().rate, bal = Math.max(0, oblig - paid);
@@ -1777,9 +1990,30 @@ function mzNext(rec, fromISO) { // המועד הבא של תרומה קבועה 
   if (rec.frequency === 'monthly') { const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1; return iso(ny, nm, Math.min(sd, dim(ny, nm))); }
   return iso(y + 1, sm, Math.min(sd, dim(y + 1, sm)));
 }
+// <mz-rec> תרומות קבועות: איך נספרות (mode: 'bank' רק כשהחיוב מופיע בבנק, 'dates' כל מועד בין ההתחלה לסיום),
+// וזיהוי הוראה שהופסקה: החיוב לא הופיע בבנק שני מועדים ברצף. שום דבר לא נעצר בלי אישור.
+const mzAddDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+function mzRecSeen(r, txs) {
+  const key = normNote(r.match || ''), ty = r.type === 'income' ? 'income' : 'expense'; let last = null;
+  for (const t of txs) {
+    if (t.type !== ty || !t.date) continue;
+    if (key ? normNote(t.note).includes(key) : Math.abs(+t.amount - +r.amount) < 0.01) { if (!last || t.date > last) last = t.date; }
+  }
+  return last;
+}
+function mzRecStopped(r, last, firstTx, t) {
+  if (r.active === false || !r.mode || !firstTx || !r.startDate || r.startDate > t) return null;
+  if (r.endDate && r.endDate < t) return null;
+  let base = last || (r.startDate > firstTx ? r.startDate : firstTx);
+  const due2 = mzNext(r, mzNext(r, base));
+  if (mzAddDays(due2, 5) >= t) return null;
+  if (r.stopAck && r.stopAck >= due2) return null;
+  return { last, due2 };
+}
+// </mz-rec>
 function mzProcess() { // רושם תרומה לכל מועד קבוע שהגיע. המזהה נגזר מהמועד, ולכן שני מכשירים לא יוצרים כפילות
   const t = today(); let n = 0;
-  for (const rec of S.data.titheRec.filter(r => r.active !== false)) {
+  for (const rec of S.data.titheRec.filter(r => r.active !== false && r.mode !== 'bank')) {
     let cur = rec.lastProcessed ? mzNext(rec, rec.lastProcessed) : rec.startDate, guard = 0, changed = false, r = { ...rec };
     while (cur <= t && guard++ < 1000) {
       if (r.endDate && cur > r.endDate) { r.active = false; changed = true; break; }
@@ -1808,7 +2042,7 @@ function mzSetCatTithe(name, v) { // 'none' נשמר, כי הוא מוציא ק�
 function mzSnap() { // היתרה נשמרת בהגדרות כדי שההתראות בשרת יתבססו על אותו חישוב (כולל תנועות הבנק)
   const m = mz(), bal = Math.round(mzTotals().bal * 100) / 100; if (m.bal !== bal) { m.bal = bal; save(); }
 }
-function mzNav(sub) { return `<div class="mz-tabs">${[['dash', '▦', 'סיכום'], ['add', '＋', 'הוספה'], ['hist', '🕘', 'היסטוריה'], ['notif', '🔔', 'התראות'], ['set', '⚙️', 'הגדרות']].map(([k, ic, l]) => `<button class="${k === sub ? 'active' : ''}" data-sub="maaser:${k}"><b>${ic}</b>${l}</button>`).join('')}</div>`; }
+function mzNav(sub) { return `<div class="mz-tabs">${[['dash', '▦', 'סיכום'], ['cls', '🧩', 'שיוך' + (mzPendN() ? ` (${mzPendN()})` : '')], ['add', '＋', 'הוספה'], ['hist', '🕘', 'היסטוריה'], ['notif', '🔔', 'התראות'], ['set', '⚙️', 'הגדרות']].map(([k, ic, l]) => `<button class="${k === sub ? 'active' : ''}" data-sub="maaser:${k}"><b>${ic}</b>${l}</button>`).join('')}</div>`; }
 const mzTog = (attrs, on) => `<label class="tog-wrap"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span class="tog-slider"></span></label>`;
 const mzDel = (c, id) => canEdit() ? `<button class="h-del" data-del="${c}:${id}" title="מחיקה">✕</button>` : '';
 function mzDash() {
@@ -1846,8 +2080,8 @@ function mzMatch(e) {
 function mzList() {
   const list = mzAll().filter(mzMatch).sort((a, b) => b.date.localeCompare(a.date)), rate = mz().rate;
   return `<div class="result-count">${list.length ? list.length + ' רשומות' : ''}</div>` + (list.length ? `<div class="hist-list">${list.map(e => { const inc = e.type === 'income', rec = !!e.recurringId, k = rec ? 'rec' : inc ? 'inc' : 'pay';
-    return `<div class="hist-item${rec ? ' rec-item' : ''}"${e.off ? ' style="opacity:.55"' : ''}><div class="h-icon ${k}">${rec ? '🔁' : inc ? '💰' : '🕊️'}</div><div class="h-body"><div class="h-desc">${esc(e.description)}</div><div class="h-meta">${mzHebStr(e.date)} · ${mzGregStr(e.date)}${e.note ? ' · ' + esc(e.note) : ''}</div>${e.off ? '<div class="h-meta" style="color:#B26A00">⏸ לא נספר: התקופה הזו מחושבת מתנועות החשבון</div>' : ''}</div>
-    <div class="h-right"><div class="h-amt ${k}">${inc ? '+' : '-'}${fmt(e.amount)}</div>${inc ? `<span class="h-maaser">מעשר: ${fmt(e.amount * rate)}</span>` : ''}</div>${e.fromTx ? '<span title="נספר אוטומטית מתנועת בנק. משנים בכללי הסיווג" style="font-size:.8em;opacity:.6">🏦</span>' : mzDel('tithes', e.id)}</div>`; }).join('')}</div>` : '<div class="empty"><div class="empty-icon">📭</div><div class="empty-txt">אין רשומות תואמות</div></div>');
+    return `<div class="hist-item${rec ? ' rec-item' : ''}"${e.off ? ' style="opacity:.55"' : ''}><div class="h-icon ${k}">${e.fromBiz ? '🎨' : rec ? '🔁' : inc ? '💰' : '🕊️'}</div><div class="h-body"><div class="h-desc">${esc(e.description)}</div><div class="h-meta">${mzHebStr(e.date)} · ${mzGregStr(e.date)}${e.note ? ' · ' + esc(e.note) : ''}</div>${e.off ? `<div class="h-meta" style="color:#B26A00">⏸ לא נספר: ${e.skip === 'same' ? 'כבר מופיע בבנק' : e.skip ? 'סימנת שלא לספור' : 'התקופה הזו מחושבת מתנועות החשבון'}</div>` : ''}</div>
+    <div class="h-right"><div class="h-amt ${k}">${inc && e.amount >= 0 ? '+' : '-'}${fmt(Math.abs(e.amount))}</div>${inc ? `<span class="h-maaser">מעשר: ${fmt(e.amount * rate)}</span>` : ''}</div>${e.fromTx ? '<span title="נספר מתנועת בנק. משנים בלשונית שיוך" style="font-size:.8em;opacity:.6">🏦</span>' : e.fromBiz ? '<span title="מחושב מדף העסק" style="font-size:.8em;opacity:.6">🎨</span>' : mzDel('tithes', e.id)}</div>`; }).join('')}</div>` : '<div class="empty"><div class="empty-icon">📭</div><div class="empty-txt">אין רשומות תואמות</div></div>');
 }
 function mzHistView() {
   const h = mzHist, all = mzAll(), years = new Set(all.map(e => h.pft === 'hebrew' ? MH.fromISO(e.date).year : +e.date.slice(0, 4))), chip = (on, attr, l, cls = '') => `<button class="chip ${cls} ${on ? 'active' : ''}" ${attr}>${l}</button>`;
@@ -1878,17 +2112,67 @@ const mzNoTxCount = r => { const nb = nbCats(); return live('tx').filter(t => !n
 const mzFromLine = () => { const rs = mzRanges(mz()); return rs.length ? `<div class="card" id="mz-from-line" style="font-size:.8em;line-height:1.5">${rs.map(r => `📅 ${mzRangeTxt(r)}: מחושב רק מנתונים מיובאים או ידניים`).join('<br>')}<br>בשאר הזמן: לפי תנועות החשבון. (משנים ב"הגדרות")</div>` : ''; };
 function mzSetView() {
   const r = mz().rate, recs = S.data.titheRec, rs = mzRanges(mz()), dIn = (attr, v) => `<input class="form-input" type="date" ${attr} value="${esc(v || '')}" style="flex:1;min-width:120px">`;
-  return `<div class="settings-section"><div class="settings-sec-title">תקופות בלי תנועות חשבון</div><div style="font-size:.72em;opacity:.65;line-height:1.4">בתקופה כזו תנועות החשבון לא נספרות במעשרות בכלל, והחישוב רק לפי נתונים מיובאים או שהוזנו ידנית. בשאר הזמן החישוב לפי התנועות, ורשומות מיובאות מחוץ לתקופות מסומנות ולא נספרות. תאריך ריק: בלי גבול. בלי תקופות: הכול לפי התנועות, כמו תמיד.</div>
+  return `<div class="settings-section"><div class="settings-sec-title">מה נספר מהבנק</div><label class="mz-row"><span style="flex:1;font-size:.85em">רק תנועות שהגדרתי נספרות. תנועה חדשה מחכה בלשונית "שיוך"</span>${mzTog('id="mz-strict"', mzStrict())}</label></div><hr class="div">
+  <div class="settings-section"><div class="settings-sec-title">הכנסות העסקים</div><div style="font-size:.72em;opacity:.65;line-height:1.4">כל חודש עברי נספר הנטו מדף העסק: מה ששולם, פחות ההוצאות על ההזמנות ופחות הוצאות העסק. הזמנה שלא שולמה כתובה בהערה ולא נספרת.</div><label class="mz-row"><span style="flex:1;font-size:.85em">לספור את הכנסות העסקים</span>${mzTog('id="mz-bizc"', mz().bizCount !== false)}</label><div class="mz-row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><span style="font-size:.85em">החל מ־</span>${dIn('id="mz-bizf" aria-label="הכנסות העסקים נספרות מתאריך"', mzBizFrom())}</div></div><hr class="div">
+  <div class="settings-section"><div class="settings-sec-title">תקופות בלי תנועות חשבון</div><div style="font-size:.72em;opacity:.65;line-height:1.4">בתקופה כזו תנועות החשבון לא נספרות במעשרות בכלל, והחישוב רק לפי נתונים מיובאים או שהוזנו ידנית. בשאר הזמן החישוב לפי התנועות, ורשומות מיובאות מחוץ לתקופות מסומנות ולא נספרות. תאריך ריק: בלי גבול. בלי תקופות: הכול לפי התנועות, כמו תמיד.</div>
   ${rs.map((x, i) => `<div class="rec-card"><div class="rec-body"><div class="rec-name">${mzRangeTxt(x)}</div><div class="rec-meta">${mzNoTxCount(x)} תנועות חשבון בתקופה הזו לא ייספרו</div>${canEdit() ? `<div class="mz-row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${dIn(`data-nt-from="${i}" aria-label="מתאריך"`, x.from)}${dIn(`data-nt-to="${i}" aria-label="עד תאריך"`, x.to)}<button class="btn btn-pri" data-nt-save="${i}">שמירה</button><button class="btn btn-err" data-nt-del="${i}">מחיקה</button></div>` : ''}</div></div>`).join('')}
   ${mzRangesOverlap(rs) ? '<div style="font-size:.72em;color:#B26A00;margin-top:4px">⚠️ יש תקופות חופפות. זה בסדר: כל יום שנמצא באחת מהן לא נספר מהחשבון.</div>' : ''}
   ${canEdit() ? `<div class="mz-row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${dIn('id="nt-from" aria-label="מתאריך"')}${dIn('id="nt-to" aria-label="עד תאריך"')}<button class="btn btn-pri" id="nt-add">➕ הוספת תקופה</button></div><button class="btn btn-sec btn-full" id="mz-old" style="margin-top:8px">📥 ייבוא נתוני מעשרות ישנים (הדבקה, Excel או CSV)</button>` : ''}</div><hr class="div">
   <div class="settings-section"><div class="settings-sec-title">שיעור המעשר</div><div class="rate-grid"><button class="rate-btn ${r === .1 ? 'sel' : ''}" data-mz-rate="0.1">מעשר<small>10% מהכנסות</small></button><button class="rate-btn ${r === .2 ? 'sel' : ''}" data-mz-rate="0.2">חומש<small>20% מהכנסות</small></button></div></div><hr class="div">
-  <div class="settings-section"><div class="settings-sec-title">מה נספר אוטומטית</div><div style="font-size:.72em;opacity:.65;line-height:1.4">כל הכנסה בתקציב (תנועות בנק) נספרת כחייבת במעשרות. הוצאה נספרת כתרומה רק אם סימנת אותה כך. להוצאה או להכנסה מסוימת אפשר לשנות בטבלת התנועות, בכללי הסיווג או בקטגוריות: "לא נספרת במעשרות", תרומה, תרומה קבועה או הכנסה חייבת.</div></div><hr class="div">
+  <div class="settings-section"><div class="settings-sec-title">מה נספר אוטומטית</div><div style="font-size:.72em;opacity:.65;line-height:1.4">${mzStrict() ? 'תנועת בנק נספרת רק אחרי ששייכת אותה בלשונית "שיוך", לתנועה אחת או לכל התנועות באותו שם.' : 'כל הכנסה בתקציב (תנועות בנק) נספרת כחייבת במעשרות. הוצאה נספרת כתרומה רק אם סימנת אותה כך.'} להוצאה או להכנסה מסוימת אפשר לשנות בטבלת התנועות, בכללי הסיווג או בקטגוריות: "לא נספרת במעשרות", תרומה, תרומה קבועה או הכנסה חייבת.</div></div><hr class="div">
   <div class="settings-section"><div class="settings-sec-title">פרטיות וקוד גישה</div><div style="font-size:.72em;opacity:.65;line-height:1.4">הסתרת הסכומים (👁 בכותרת) וקוד הגישה פועלים על כל התקציב כולל המעשרות, ומגדירים אותם בלשונית "עוד".</div></div><hr class="div">
-  <div class="settings-section"><div class="settings-sec-title">הכנסות ותרומות קבועות</div>${recs.length ? recs.map(x => `<div class="rec-card${x.active === false ? ' ended' : ''}"><div style="flex-shrink:0">${x.type === 'income' ? '💰' : '🕊️'}🔁</div><div class="rec-body"><div class="rec-name">${esc(x.description)} · ${fmt(x.amount)}</div><div class="rec-meta">${MZ_FREQ[x.frequency]} · ${x.endDate ? 'עד ' + mzGregStr(x.endDate) : 'ללא הגבלה'}</div></div><span class="rec-status ${x.active === false ? 'ended' : 'active'}">${x.active === false ? 'הסתיים' : 'פעיל'}</span>${mzDel('titheRec', x.id)}</div>`).join('') : '<div class="empty" style="padding:10px"><div class="empty-txt">אין רשומות קבועות</div></div>'}<div style="font-size:.68em;opacity:.5;margin-top:4px">להוספה: "הוספה" ← 🔁 קבועה</div></div><hr class="div">
+  <div class="settings-section"><div class="settings-sec-title">הכנסות ותרומות קבועות</div>${recs.length ? recs.map(x => `<div class="rec-card${x.active === false ? ' ended' : ''}"><div style="flex-shrink:0">${x.type === 'income' ? '💰' : '🕊️'}🔁</div><div class="rec-body"><div class="rec-name">${esc(x.description)} · ${fmt(x.amount)}</div><div class="rec-meta">${MZ_FREQ[x.frequency]} · מ־${dBoth(x.startDate)} · ${x.endDate ? 'עד ' + dBoth(x.endDate) : 'בלי תאריך סיום'} · ${x.mode === 'bank' ? 'נספרת לפי הבנק' : x.mode === 'dates' ? 'נספרת לפי התאריכים' : 'עוד לא נבחר איך לספור'}${x.imp && x.active === false ? ' · יובאה מהתוסף כבויה' : ''}</div></div><span class="rec-status ${x.active === false ? 'ended' : 'active'}">${x.active === false ? 'כבויה' : 'פעילה'}</span>${canEdit() ? `<button class="btn btn-sec btn-sm" data-mzr-edit="${esc(x.id)}">✏️ עריכה</button>` : ''}${mzDel('titheRec', x.id)}</div>`).join('') : '<div class="empty" style="padding:10px"><div class="empty-txt">אין רשומות קבועות</div></div>'}<div style="font-size:.68em;opacity:.5;margin-top:4px">להוספה: "הוספה" ← 🔁 קבועה</div></div><hr class="div">
   ${canEdit() ? '<div class="settings-section"><div class="settings-sec-title">אזור מסוכן</div><div class="danger-zone"><div class="danger-zone-title">⚠️ איפוס נתוני מעשרות</div><div class="danger-zone-sub">מחיקת כל ההכנסות, התרומות והרשומות הקבועות של המעשרות (שאר התקציב לא נפגע). פעולה בלתי הפיכה.</div><button class="btn btn-err btn-full" id="mz-clear">🗑️ מחק את כל נתוני המעשרות</button></div></div>' : ''}`;
 }
-V.maaser = () => { const sub = subTab.maaser || 'dash'; mzSnap(); return `<div class="mz">${mzNav(sub)}<div class="mz-panel">${({ dash: mzDash, add: mzAddView, hist: mzHistView, notif: mzNotifView, set: mzSetView }[sub] || mzDash)()}</div></div>`; };
+V.maaser = () => { const sub = subTab.maaser || 'dash'; mzSnap(); return `<div class="mz">${mzNav(sub)}<div class="mz-panel">${sub !== 'cls' ? mzPendBanner() : ''}${({ dash: mzDash, cls: mzClsView, add: mzAddView, hist: mzHistView, notif: mzNotifView, set: mzSetView }[sub] || mzDash)()}</div></div>`; };
+function mzRecEdit(id, onDone) {
+  const r = S.data.titheRec.find(x => x.id === id); if (!r) return;
+  const ty = r.type === 'income' ? 'income' : 'expense';
+  const names = [...new Set(live('tx').filter(t => t.type === ty && Math.abs(+t.amount - +r.amount) < 0.01).map(t => normNote(t.note)).filter(Boolean))].slice(0, 30);
+  const m = modal(`<h2>✏️ ${esc(r.description)} · ${fmt(r.amount)}</h2>
+  <label for="re-s">תאריך התחלה</label><input id="re-s" type="date" value="${esc(r.startDate || '')}">
+  <label for="re-e">תאריך סיום (ריק = בלי תאריך סיום)</label><input id="re-e" type="date" value="${esc(r.endDate || '')}">
+  <label>איך לספור</label><label><input type="radio" name="re-m" value="bank" ${r.mode === 'bank' ? 'checked' : ''}> לפי הבנק: רק בחודשים שהחיוב מופיע בבנק</label><label><input type="radio" name="re-m" value="dates" ${r.mode === 'dates' ? 'checked' : ''}> לפי התאריכים: כל מועד מההתחלה עד הסיום</label>
+  <label for="re-n">השם בבנק (לזיהוי החיוב)</label><input id="re-n" list="re-nl" value="${esc(r.match || '')}" placeholder="למשל: קהילת אברכי הג"><datalist id="re-nl">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+  <label><input type="checkbox" id="re-rule" ${r.match ? '' : 'checked'}> כל חיוב בשם הזה בבנק ייספר כתרומה קבועה</label>
+  <label><input type="checkbox" id="re-a" ${r.active !== false ? 'checked' : ''}> פעילה</label>
+  <p class="mut">"לפי הבנק" לא מוסיף רשומות לבד. "לפי התאריכים" מוסיף רשומה בכל מועד, ולכן אז כדאי לסמן את החיוב בבנק "אותו דבר כמו…".</p>
+  <div class="row"><button class="b" id="re-ok">שמירה</button><button class="b sec" id="re-no">ביטול</button></div>`);
+  m.querySelector('#re-no').onclick = () => { m.remove(); onDone?.(); };
+  m.querySelector('#re-ok').onclick = () => {
+    const st = m.querySelector('#re-s').value, en = m.querySelector('#re-e').value || null, md = (m.querySelector('[name=re-m]:checked') || {}).value || r.mode, nm = m.querySelector('#re-n').value.trim(), on = m.querySelector('#re-a').checked;
+    if (!st) return toast('יש לבחור תאריך התחלה'); if (en && en < st) return toast('תאריך הסיום לפני ההתחלה');
+    if (md === 'bank' && !nm) return toast('ל"לפי הבנק" צריך את השם בבנק');
+    const next = { ...r, startDate: st, endDate: en, mode: md, match: nm || undefined, active: on };
+    put('titheRec', next);
+    if (md === 'bank' && nm && m.querySelector('#re-rule').checked) { const mm = mz(), key = normNote(nm); mm.trules = mm.trules || []; if (!mm.trules.some(x => normNote(x.key) === key)) { mm.trules.push({ id: uid(), key, tithe: r.type === 'income' ? 'income' : 'payRec' }); save(); } }
+    mzSnap(); m.remove(); render(); toast('נשמר'); onDone?.();
+  };
+}
+// חלון שקופץ בכניסה למעשרות: תרומה קבועה בלי בחירה איך לספור, או הוראה שנראית מופסקת. אחד בכל פעם.
+let mzRecAsked = new Set();
+function mzRecAsk() {
+  if (!canEdit()) return;
+  const t = today(), txs = live('tx'), firstTx = txs.reduce((a, x) => (!a || (x.date && x.date < a) ? x.date : a), null);
+  for (const r of S.data.titheRec) {
+    if (mzRecAsked.has(r.id) || r.active === false) continue;
+    if (!r.mode) { mzRecAsked.add(r.id); const m = modal(`<h2>🔁 איך לספור את "${esc(r.description)}"?</h2><p>${fmt(r.amount)} · ${MZ_FREQ[r.frequency]} · מ־${dBoth(r.startDate)}${r.endDate ? ' עד ' + dBoth(r.endDate) : ' · בלי תאריך סיום'}</p>
+      <div class="row" style="flex-wrap:wrap"><button class="b" id="ra-bank">רק לפי מה שמופיע בבנק</button><button class="b sec" id="ra-dates">לפי התאריכים</button><button class="b sec" id="ra-later">אחר כך</button></div>`);
+      m.querySelector('#ra-bank').onclick = () => { m.remove(); mzRecEdit(r.id, mzRecAsk); setTimeout(() => { const x = document.querySelector('[name=re-m][value=bank]'); if (x) x.checked = true; }); };
+      m.querySelector('#ra-dates').onclick = () => { m.remove(); mzRecEdit(r.id, mzRecAsk); setTimeout(() => { const x = document.querySelector('[name=re-m][value=dates]'); if (x) x.checked = true; }); };
+      m.querySelector('#ra-later').onclick = () => { m.remove(); mzRecAsk(); };
+      return;
+    }
+    const st = mzRecStopped(r, mzRecSeen(r, txs), firstTx, t);
+    if (st) { mzRecAsked.add(r.id); const m = modal(`<h2>⏸ נראה שההוראה "${esc(r.description)}" הופסקה</h2><p>${st.last ? `החיוב האחרון בבנק: ${dBoth(st.last)}.` : 'לא מצאתי את החיוב בבנק בכלל.'} מאז הוא לא הופיע בשני מועדים.</p>
+      <div class="row" style="flex-wrap:wrap"><button class="b" id="rs-stop">כן, לעצור${st.last ? ' מ־' + dBoth(st.last) : ''}</button><button class="b sec" id="rs-no">לא, היא עדיין פעילה</button><button class="b sec" id="rs-later">אחר כך</button></div>`);
+      m.querySelector('#rs-stop').onclick = () => { put('titheRec', { ...r, endDate: st.last || t, active: false }); mzSnap(); m.remove(); render(); toast('ההוראה נעצרה'); };
+      m.querySelector('#rs-no').onclick = () => { put('titheRec', { ...r, stopAck: st.due2 }); m.remove(); mzRecAsk(); };
+      m.querySelector('#rs-later').onclick = () => { m.remove(); mzRecAsk(); };
+      return;
+    }
+  }
+}
 function mzConfirm(msg) { return new Promise(res => { const m = modal(`<h2>${esc(msg)}</h2><div class="row"><button class="b red" id="y">כן</button><button class="b sec" id="n">לא</button></div>`); m.querySelector('#y').onclick = () => { m.remove(); res(true); }; m.querySelector('#n').onclick = () => { m.remove(); res(false); }; }); }
 function mzQuick() {
   const m = modal(`<div class="mz"><div class="qp-title">⚡ תרומה מהירה</div><div class="form-group"><label class="form-label">סכום (₪)</label><input class="form-input" id="q-a" type="number" min="0" step="0.01" placeholder="0.00"></div><div class="form-group"><label class="form-label">תיאור (אופציונלי)</label><input class="form-input" id="q-d" type="text" placeholder="צדקה, ישיבה, עניים..."></div><button class="btn btn-pri btn-full" id="q-ok" style="padding:12px">שלם / תרום ✓</button><button class="btn btn-sec btn-full" id="q-no" style="margin-top:8px">ביטול</button></div>`);
@@ -1898,8 +2182,11 @@ function mzQuick() {
 function mzImport(j) {
   if (!j || !Array.isArray(j.entries)) throw new Error('חסר שדה entries');
   const have = new Set(S.data.tithes.map(e => e.id)), haveR = new Set(S.data.titheRec.map(r => r.id)); let n = 0;
-  j.entries.filter(e => e && e.id && e.date && e.description && +e.amount > 0 && (e.type === 'income' || e.type === 'payment') && !have.has(String(e.id))).forEach(e => { put('tithes', { id: String(e.id), date: e.date, type: e.type, amount: +e.amount, description: String(e.description), note: e.note || '', ...(e.recurringId ? { recurringId: String(e.recurringId) } : {}) }); n++; });
-  (Array.isArray(j.recurring) ? j.recurring : []).filter(r => r && r.id && !haveR.has(String(r.id)) && r.startDate && MZ_FREQ[r.frequency]).forEach(r => put('titheRec', { id: String(r.id), type: r.type === 'income' ? 'income' : 'payment', description: String(r.description || ''), amount: +r.amount || 0, frequency: r.frequency, startDate: r.startDate, endDate: r.endDate || null, lastProcessed: r.lastProcessed || null, active: r.active !== false, note: r.note || '' }));
+  // במצב "רק מה שהוגדר נספר": הרשומות נכנסות לא משויכות, והוראות הקבע נכנסות כבויות, כדי שלא ייספר פעמיים מה שכבר בבנק.
+  // כל הייבוא מסומן (imp), ואפשר לבטל רק אותו ב"ייבוא נתונים ישנים" > "ייבואים קודמים".
+  const st = mzStrict(), batch = 'imp-' + today() + '-' + Date.now().toString(36), mark = st ? { pend: true, rev: true, imp: batch } : { imp: batch };
+  j.entries.filter(e => e && e.id && e.date && e.description && +e.amount > 0 && (e.type === 'income' || e.type === 'payment') && !have.has(String(e.id))).forEach(e => { put('tithes', { id: String(e.id), date: e.date, type: e.type, amount: +e.amount, description: String(e.description), note: e.note || '', ...(e.recurringId ? { recurringId: String(e.recurringId) } : {}), ...mark }); n++; });
+  (Array.isArray(j.recurring) ? j.recurring : []).filter(r => r && r.id && !haveR.has(String(r.id)) && r.startDate && MZ_FREQ[r.frequency]).forEach(r => put('titheRec', { id: String(r.id), type: (r.type || r.kind) === 'income' ? 'income' : 'payment', description: String(r.description || ''), amount: +r.amount || 0, frequency: r.frequency, startDate: r.startDate, endDate: r.endDate || null, lastProcessed: r.lastProcessed || null, active: st ? false : r.active !== false, note: r.note || '', imp: batch, ...(st && r.active !== false ? { wasActive: true } : {}) }));
   if (typeof j.rate === 'number' && (j.rate === .1 || j.rate === .2)) mz().rate = j.rate;
   if (j.notif && typeof j.notif === 'object') { const { scheduledIds, ...nt } = j.notif; mz().notif = { ...mz().notif, ...nt }; }
   save(); return n;
@@ -1917,7 +2204,7 @@ function mzOldImport() {
     const g = {}; S.data.tithes.filter(e => e.imp).forEach(e => { (g[e.imp] = g[e.imp] || []).push(e); });
     const bs = Object.entries(g).sort((a, b) => b[0].localeCompare(a[0]));
     m.querySelector('#mo-hist').innerHTML = bs.length ? `<h3>ייבואים קודמים</h3><div class="scroll"><table><tr><th>ייבוא</th><th>רשומות</th><th></th></tr>${bs.map(([id, es]) => `<tr><td>${esc(id.slice(6, 16))}</td><td>${es.length}</td><td><button class="b red" data-moundo="${esc(id)}">ביטול הייבוא</button></td></tr>`).join('')}</table></div>` : '';
-    m.querySelectorAll('[data-moundo]').forEach(b => b.onclick = () => { const es = g[b.dataset.moundo] || []; if (!confirm(`למחוק ${es.length} רשומות מהייבוא הזה?`)) return; es.forEach(e => remove('tithes', e.id)); toast(`נמחקו ${es.length} רשומות`); hist(); render(); });
+    m.querySelectorAll('[data-moundo]').forEach(b => b.onclick = () => { const es = g[b.dataset.moundo] || []; if (!confirm(`למחוק ${es.length} רשומות מהייבוא הזה?`)) return; es.forEach(e => remove('tithes', e.id)); const rs = S.data.titheRec.filter(r => r.imp === b.dataset.moundo); rs.forEach(r => remove('titheRec', r.id)); toast(`נמחקו ${es.length} רשומות${rs.length ? ` ו־${rs.length} תרומות קבועות` : ''}`); hist(); render(); });
   };
   const refresh = () => {
     if (!table) return;
@@ -1926,7 +2213,7 @@ function mzOldImport() {
     built = mzImpRows(table.rows, map, m.querySelector('#mo-def').value, S.data.tithes, txs, mzRanges(mz()));
     const n = k => built.rows.filter(e => e.st === k).length, ov = built.rows.filter(e => e.overlap).length, go = n('new') + n('off');
     m.querySelector('#mo-prev').innerHTML = built.rows.length ? `<h3>תצוגה מקדימה</h3><p>${n('new')} חדשות${n('off') ? `, ${n('off')} מהתקופה שמחושבת מתנועות (ייובאו ולא ייספרו)` : ''}${n('dup') + n('twice') ? `, ${n('dup') + n('twice')} כפולות (לא ייובאו)` : ''}${built.skipped.length ? `, ${built.skipped.length} שורות בלי תאריך או סכום דולגו` : ''}</p>${ov ? `<p class="bad">⚠️ ${ov} רשומות חופפות לתנועות בחשבון (אותו סכום, עד 3 ימים). ${mzRanges(mz()).length ? 'התנועות האלה בתקופה בלי תנועות חשבון, ולכן לא נספרות. כדאי לוודא שזה הרצוי.' : 'בלי תקופות, רשומה כזו ותנועת החשבון נחשבות אחת.'}</p>` : ''}
-      <div class="scroll"><table><tr><th>תאריך</th><th>סוג</th><th>תיאור</th><th>סכום</th><th></th></tr>${built.rows.slice(0, 80).map(e => `<tr${e.st === 'dup' || e.st === 'twice' ? ' style="opacity:.5"' : ''}><td>${esc(e.date)}</td><td>${e.type === 'income' ? 'הכנסה' : 'תרומה'}</td><td>${esc(e.description)}</td><td>${fmt(e.amount)}</td><td>${ST[e.st]}${e.overlap ? ' ⚠️ חופפת לתנועה' : ''}</td></tr>`).join('')}</table></div>` : '';
+      <div class="scroll"><table><tr><th>תאריך</th><th>סוג</th><th>תיאור</th><th>סכום</th><th></th></tr>${built.rows.slice(0, 80).map(e => `<tr${e.st === 'dup' || e.st === 'twice' ? ' style="opacity:.5"' : ''}><td>${dBoth(e.date)}</td><td>${e.type === 'income' ? 'הכנסה' : 'תרומה'}</td><td>${esc(e.description)}</td><td>${fmt(e.amount)}</td><td>${ST[e.st]}${e.overlap ? ' ⚠️ חופפת לתנועה' : ''}</td></tr>`).join('')}</table></div>` : '';
     m.querySelector('#mo-ok').disabled = !go;
   };
   const run = text => {
@@ -1955,6 +2242,45 @@ function mzOldImport() {
 }
 function bindMaaser() {
   const R = $('#app'), N = () => mz().notif;
+  R.querySelectorAll('[data-mzc-f]').forEach(b => b.onclick = () => { mzCls.f = b.dataset.mzcF; render(); });
+  R.querySelectorAll('[data-mzc-t]').forEach(b => b.onclick = () => { mzCls.ty = b.dataset.mzcT; render(); });
+  $('#mzc-q')?.addEventListener('change', e => { mzCls.q = e.target.value; render(); });
+  R.querySelectorAll('[name=mzc-sc]').forEach(r => r.onchange = () => { mzCls.scope = r.value; });
+  const mzcSel = () => [...R.querySelectorAll('[data-mzc-sel]:checked')].map(x => x.dataset.mzcSel);
+  R.querySelectorAll('[data-mzc-sel]').forEach(x => x.onchange = () => { const n = $('#mzc-n'); if (n) n.textContent = mzcSel().length; });
+  const mzcAct = async (ids, k) => {
+    if (!ids.length) return toast('לא סומנו תנועות');
+    if (k === 'same') return mzSameModal(ids);
+    if (k === 'lim') return mzLimModal(ids);
+    if (k === 'clear') {
+      const t = S.data.tx.find(x => x.id === ids[0]); if (!t) return; const c = mzClassOf(t);
+      if (c.src === 'tx') put('tx', { ...t, tithe: undefined, titheLim: undefined, titheSame: undefined });
+      else if (c.src === 'rule') { if (!await mzConfirm(`למחוק את השם הקבוע "${c.rule.key}"? כל התנועות בשם הזה יחזרו לרשימת השיוך.`)) return; mz().trules = (mz().trules || []).filter(r => r.id !== c.rule.id); save(); }
+      mzSnap(); render(); return;
+    }
+    mzClsSet(ids, k); render(); toast((MZ_CLASSES[k] || MZ_SKIP[k]) + (ids.length > 1 ? ` (${ids.length} תנועות)` : '') + (mzCls.scope === 'name' ? ', לכל התנועות בשם הזה' : ''));
+  };
+  R.querySelectorAll('[data-mzc]').forEach(b => b.onclick = () => { const v = b.dataset.mzc, i = v.indexOf(':'); mzcAct([v.slice(i + 1)], v.slice(0, i)); });
+  R.querySelectorAll('[data-mzc-bulk]').forEach(b => b.onclick = () => mzcAct(mzcSel(), b.dataset.mzcBulk));
+  const mziSel = () => [...R.querySelectorAll('[data-mzi-sel]:checked')].map(x => x.dataset.mziSel);
+  R.querySelectorAll('[data-mzi-sel]').forEach(x => x.onchange = () => { const n = $('#mzi-n'); if (n) n.textContent = mziSel().length; });
+  const MZI_T = { count: 'נספר', same: 'כבר מופיע בבנק, לא נספר', none: 'לא נספר', undo: 'חזר לרשימת השיוך' };
+  const mziAct = (ids, k) => { if (!ids.length) return toast('לא סומנו רשומות'); const n = mzImpSet(ids, k); render(); toast(MZI_T[k] + (n > 1 ? ` (${n} רשומות)` : '')); };
+  R.querySelectorAll('[data-mzi]').forEach(b => b.onclick = () => { const v = b.dataset.mzi, i = v.indexOf(':'); mziAct([v.slice(i + 1)], v.slice(0, i)); });
+  $('[data-mzi-pre]') && ($('[data-mzi-pre]').onclick = async () => { const ids = mzImpPre(live('tx')).map(e => e.id); if (!ids.length) return; if (!await mzConfirm(`לספור ${ids.length} רשומות מלפני שתנועות הבנק התחילו?`)) return; mziAct(ids, 'count'); });
+  R.querySelectorAll('[data-mzi-find]').forEach(b => b.onclick = () => mzImpSearch(b.dataset.mziFind));
+  R.querySelectorAll('[data-mzi-bulk]').forEach(b => b.onclick = () => mziAct(mziSel(), b.dataset.mziBulk));
+  R.querySelectorAll('[data-mzr-edit]').forEach(b => b.onclick = () => mzRecEdit(b.dataset.mzrEdit));
+  R.querySelectorAll('[data-mzc-rdel]').forEach(b => b.onclick = async () => { if (!await mzConfirm('למחוק את השם הקבוע? התנועות בשם הזה יחזרו לרשימת השיוך.')) return; mz().trules = (mz().trules || []).filter(r => r.id !== b.dataset.mzcRdel); save(); mzSnap(); render(); });
+  $('#mz-strict')?.addEventListener('change', e => { mz().strict = e.target.checked; save(); mzSnap(); render(); });
+  $('#mz-bizc')?.addEventListener('change', e => { mz().bizCount = e.target.checked; save(); mzSnap(); render(); });
+  $('#mz-bizf')?.addEventListener('change', e => { mz().bizFrom = e.target.value || ''; save(); mzSnap(); render(); });
+  // תזכורת בכל כניסה ללשונית המעשרות, כל עוד יש תנועות שלא שויכו
+  if (!mzNagged && (subTab.maaser || 'dash') !== 'cls') {
+    mzNagged = true; const n = mzPendN();
+    if (!(n && canEdit())) mzRecAsk();
+    if (n && canEdit()) { const md = modal(`<h2>🧩 ${n} תנועות מחכות לשיוך</h2><p>הן לא נספרות במעשרות עד שתגדיר מה הן: הכנסה, תרומה, כלולה בעסק, אותו דבר כמו רשומה אחרת, או לא נספרת.</p><div class="row"><button class="b" id="nag-go">לשיוך עכשיו</button><button class="b sec" id="nag-no">אחר כך</button></div>`); md.querySelector('#nag-go').onclick = () => { md.remove(); subTab.maaser = 'cls'; render(); }; md.querySelector('#nag-no').onclick = () => { md.remove(); mzRecAsk(); }; }
+  }
   R.querySelectorAll('[data-mz-type]').forEach(b => b.onclick = () => { mzAdd = b.dataset.mzType; render(); });
   $('#mz-quick')?.addEventListener('click', mzQuick);
   $('#mz-amt')?.addEventListener('input', e => { const p = $('#mz-prev'), a = +e.target.value; p.hidden = !(mzAdd === 'income' && a > 0); p.classList.toggle('vis', !p.hidden); p.textContent = `↳ מעשר (${Math.round(mz().rate * 100)}%): ${fmt(a * mz().rate)}`; });
@@ -2016,7 +2342,7 @@ function render() {
   const ys = years(); if (!curYear || !ys.includes(curYear)) curYear = ys[0];
   const vis = TABS.filter(t => ME.role !== 'home' || !['biz', 'debts'].includes(t[0]));
   if (tab !== 'cats' && tab !== 'imp' && !vis.find(t => t[0] === tab)) tab = 'home';
-  if (amtHidden === null || S.settings.privAlways) amtHidden = !!(S.settings.privAlways || S.settings.privDefault);
+  if (amtHidden === null || S.settings.privAlways) amtHidden = !!(S.settings.privAlways || (S.settings.privDefault && !shownThisTab()));
   applyPriv();
   const keepY = scrollY;
   $('#app').innerHTML = `<nav class="bud-nav">${vis.map(t => `<button class="${t[0] === tab || (t[0] === 'cls' && tab === 'cats') || (t[0] === 'txs' && tab === 'imp') ? 'on' : ''}" data-tab="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('')}</nav>
@@ -2025,9 +2351,11 @@ function render() {
     <button id="cal" title="עברי / לועזי">${S.settings.calendar === 'heb' ? 'עברי' : 'לועזי'}</button><button id="eye" class="b sec" title="הצגה או הסתרה של הסכומים">👁 סכומים</button></div>
     <div class="bud-body">${V[tab]()}</div>${canEdit() ? '<button class="fab" id="fab" title="הזנה מהירה">+</button>' : ''}`;
   bind();
+  navSave();
   scrollTo(0, keepY);
 }
 function bind() {
+  if (tab !== 'maaser') { mzNagged = false; mzRecAsked = new Set(); }
   bindTax();
   const R = $('#app');
   if (tab === 'more' && !SYNC && !healthTried) { healthTried = true; syncLoad().then(() => render()); }
@@ -2042,7 +2370,7 @@ function bind() {
   $('#mortgage-import')?.addEventListener('click', mortgageImport);
   R.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); scrollTo(0, 0); });
   $('#yr').onchange = e => { curYear = +e.target.value; render(); };
-  $('#eye').onclick = () => { if (S.settings.privAlways) return toast('הסתרה קבועה מופעלת. אפשר לבטל אותה בהגדרות'); amtHidden = !amtHidden; applyPriv(); };
+  $('#eye').onclick = () => { if (S.settings.privAlways) return toast('הסתרה קבועה מופעלת. אפשר לבטל אותה בהגדרות'); amtHidden = !amtHidden; try { if (amtHidden) sessionStorage.removeItem('bud_show'); else sessionStorage.setItem('bud_show', '1'); } catch (e) { /* בלי אחסון */ } applyPriv(); };
   $('#cal').onclick = () => { S.settings.calendar = S.settings.calendar === 'heb' ? 'greg' : 'heb'; curYear = null; save(); render(); };
   $('#fab')?.addEventListener('click', quickAdd);
   R.querySelectorAll('[data-done]').forEach(b => b.onclick = () => { const p = live('plan').find(x => x.id === b.dataset.done); if (!p) return; put('tx', { id: uid(), type: p.kind === 'incomeVar' || p.kind === 'income' ? 'income' : 'expense', amount: +p.amount, cat: p.name, note: 'בוצע כמתוכנן', date: curMonth === today().slice(0, 7) ? today() : curMonth + '-15', acct: '' }); toast('נרשם: ' + p.name); render(); });
@@ -2066,7 +2394,7 @@ function bind() {
   R.querySelectorAll('[data-renew]').forEach(b => b.onclick = () => { const p = S.data.policies.find(x => x.id === b.dataset.renew); if (!p) return; const m = modal(`<h2>חידוש: ${esc(p.name)}</h2><p class="mut">פרמיה נוכחית ${fmt(p.premium)}. מה הפרמיה החדשה?</p><input id="pn" type="number" inputmode="decimal" step="any" value="${esc(p.premium)}"><div class="row" style="margin-top:12px"><button class="b" id="pn-ok">חידוש לשנה</button><button class="b sec" id="pn-no">ביטול</button></div>`); m.querySelector('#pn-no').onclick = () => m.remove(); m.querySelector('#pn-ok').onclick = () => { const v = +m.querySelector('#pn').value; if (!(v > 0)) return; const d = new Date((p.renew || today()) + 'T12:00:00'); d.setFullYear(d.getFullYear() + 1); put('policies', { ...p, prev: p.premium, premium: v, renew: d.toISOString().slice(0, 10) }); m.remove(); render(); }; });
   R.querySelectorAll('[data-deposit]').forEach(b => b.onclick = () => { const g = S.data.goals.find(x => x.id === b.dataset.deposit); if (!g) return; const m = modal(`<h2>הפקדה ליעד: ${esc(g.name)}</h2><input id="gd" type="number" inputmode="decimal" step="any" placeholder="סכום" autofocus><div class="row" style="margin-top:12px"><button class="b" id="gd-ok">שמירה</button><button class="b sec" id="gd-no">ביטול</button></div>`); m.querySelector('#gd-no').onclick = () => m.remove(); m.querySelector('#gd-ok').onclick = () => { const v = +m.querySelector('#gd').value; if (!v) return; put('goals', { ...g, saved: (+g.saved || 0) + v }); m.remove(); render(); }; });
   R.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const [c, id] = b.dataset.edit.split(':'); form(c, S.data[c].find(x => x.id === id)); });
-  R.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.sub.split(':'); subTab[k] = v; render(); });
+  R.querySelectorAll('[data-sub]').forEach(b => b.onclick = e => { e.preventDefault(); const [k, v] = b.dataset.sub.split(':'); subTab[k] = v; render(); });
   R.querySelectorAll('[data-biz]').forEach(b => b.onclick = () => { curBiz = b.dataset.biz; render(); });
   R.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => makeInvoice(b.dataset.inv));
   R.querySelectorAll('[data-print]').forEach(b => b.onclick = () => printInv(b.dataset.print));
