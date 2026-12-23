@@ -1838,25 +1838,31 @@ function mzBizRows() {
   return Object.entries(g).filter(([, a]) => a.net || a.unN).map(([k, a]) => ({ id: 'biz-' + k, date: a.date, type: 'income', amount: Math.round(a.net * 100) / 100, description: `${a.bz.name}: ${a.label}`, note: `נטו מדף העסק (${a.n} הזמנות ששולמו)` + (a.unN ? ` · לא שולמו ${a.unN} הזמנות, ${fmt(a.un)}` : ''), fromBiz: true }));
 }
 /* ---------- לשונית "שיוך": כל תנועה מהבנק מקבלת הגדרה, לתנועה אחת או לכל התנועות באותו שם ---------- */
-let mzCls = { f: 'pend', ty: 'all', q: '', scope: 'tx' }, mzNagged = false;
+let mzCls = { f: 'pend', ty: 'all', q: '', scope: 'tx', nb: false }, mzNagged = false;
+// תנועות שמוסתרות בתקציב רק כי הסעיף שלהן מסומן "לא נספר" (או שסומנו כך): מוצגות בשיוך בסינון נפרד,
+// ונספרות במעשרות רק אם שויכו אחת אחת (לא לפי שם קבוע), כדי שהלוואה או העברה לא ייספרו בטעות
+const mzNbTx = t => !t.del && (nbCats().includes(t.cat) || !!t.nb) && !t.tr && !t.sp && !t.dupOf && !t.arch && !dupIds().has(t.id) && !(hiddenBanks().length > 0 && hiddenBanks().includes(bankOf(t)));
 const mzPendBanner = () => { const n = mzPendN(); return n ? `<div class="alert" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🧩 יש ${n} תנועות שעוד לא שויכו, והן לא נספרות במעשרות עד שתגדיר אותן. <button class="b" data-sub="maaser:cls">לשיוך עכשיו</button></div>` : ''; };
 const MZ_BTN_INC = [['income', '💰 הכנסה למעשר'], ['biz', '🎨 כלולה בעסק'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת']];
 const MZ_BTN_EXP = [['payment', '🕊️ תרומה'], ['payRec', '🔁 תרומה קבועה'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת']];
 const mzClsLabel = c => (MZ_CLASSES[c.k] || MZ_SKIP[c.k] || 'עוד לא שויכה') + (c.k === 'same' && c.same ? ': ' + c.same : '') + (c.lim ? ` · ${c.lim.m === 'above' ? 'רק מה שמעל' : c.lim.m === 'upto' ? 'רק עד' : 'רק'} ${fmt(c.lim.v)}` : '') + (c.src === 'rule' ? ' · לפי שם קבוע' : c.src === 'cat' ? ' · לפי הסעיף' : c.src === 'crule' ? ' · לפי כלל סיווג' : '');
 function mzClsView() {
   const tr = mzTRules(), rl = ruleList(), cats = mz().cats || {}, nb = nbCats(), q = mzCls.q.trim(), ed = canEdit();
-  const all = live('tx').filter(t => !nb.includes(t.cat) && +t.amount > 0).map(t => ({ t, c: mzClassOf(t, tr, rl, cats) })), pend = all.filter(x => !x.c.k).length;
+  const nbAll = S.data.tx.filter(t => mzNbTx(t) && +t.amount > 0);
+  const all = (mzCls.nb ? nbAll.map(t => ({ t, c: t.tithe ? mzClassOf(t, tr, rl, cats) : { k: '', src: 'def' } })) : live('tx').filter(t => !nb.includes(t.cat) && +t.amount > 0).map(t => ({ t, c: mzClassOf(t, tr, rl, cats) }))), pend = all.filter(x => !x.c.k).length;
   const rows = all.filter(x => (mzCls.f === 'pend' ? !x.c.k : mzCls.f === 'done' ? !!x.c.k : true) && (mzCls.ty === 'all' || (mzCls.ty === 'inc') === (x.t.type === 'income')) && (!q || (x.t.note || '').includes(q) || (x.t.cat || '').includes(q))).sort((a, b) => String(b.t.date).localeCompare(String(a.t.date)));
   const chip = (on, attr, l) => `<button class="chip ${on ? 'active' : ''}" ${attr}>${l}</button>`;
   return `<div class="card"><h3 style="margin-top:0">🧩 שיוך תנועות למעשרות</h3>
   <p class="mut">${mzStrict() ? 'תנועה מהבנק נספרת במעשרות רק אחרי שתבחר מה היא.' : 'כרגע כל הכנסה נספרת מעצמה. אפשר לשנות בהגדרות.'} בוחרים ליד כל תנועה, או מסמנים כמה תנועות ובוחרים פעם אחת בתחתית הדף.</p>
   <div class="chip-row">${chip(mzCls.f === 'pend', 'data-mzc-f="pend"', `לשיוך (${pend})`)}${chip(mzCls.f === 'done', 'data-mzc-f="done"', 'שויכו')}${chip(mzCls.f === 'all', 'data-mzc-f="all"', 'הכל')}</div>
+  <div class="chip-row" style="margin-top:6px">${chip(!mzCls.nb, 'data-mzc-nb="0"', 'תנועות רגילות')}${chip(mzCls.nb, 'data-mzc-nb="1"', `🙈 מסעיפים שלא נספרים בתקציב (${nbAll.length})`)}</div>
+  ${mzCls.nb ? '<p class="mut" style="font-size:.8em">אלה תנועות שבתקציב שמת בסעיף "לא נספר", כמו "שונות", הלוואות, הגמ"ח והעברות בין חשבונות. כאן הן נספרות במעשרות רק אם תשייך כל אחת בנפרד, ולא לפי שם קבוע.</p>' : ''}
   <div class="chip-row" style="margin-top:6px">${chip(mzCls.ty === 'all', 'data-mzc-t="all"', 'הכנסות והוצאות')}${chip(mzCls.ty === 'inc', 'data-mzc-t="inc"', '💰 הכנסות')}${chip(mzCls.ty === 'exp', 'data-mzc-t="exp"', '💸 הוצאות')}</div>
   <input class="form-input" id="mzc-q" placeholder="חיפוש לפי שם או סעיף" value="${esc(mzCls.q)}" style="margin:8px 0">
-  ${ed ? `<div class="mz-row" style="gap:10px;flex-wrap:wrap"><b style="font-size:.85em">כל בחירה נשמרת:</b><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="tx" ${mzCls.scope === 'tx' ? 'checked' : ''}> רק לתנועה הזו</label><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="name" ${mzCls.scope === 'name' ? 'checked' : ''}> לכל התנועות בשם הזה, גם בעתיד</label></div>` : ''}</div>
+  ${ed && !mzCls.nb ? `<div class="mz-row" style="gap:10px;flex-wrap:wrap"><b style="font-size:.85em">כל בחירה נשמרת:</b><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="tx" ${mzCls.scope === 'tx' ? 'checked' : ''}> רק לתנועה הזו</label><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="name" ${mzCls.scope === 'name' ? 'checked' : ''}> לכל התנועות בשם הזה, גם בעתיד</label></div>` : ''}</div>
   ${mzImpCard(q, ed)}
   ${rows.length ? `<div class="hist-list">${rows.slice(0, 300).map(({ t, c }) => { const inc = t.type === 'income';
-    return `<div class="hist-item"${c.k === 'none' ? ' style="opacity:.6"' : ''}>${ed ? `<input type="checkbox" data-mzc-sel="${esc(t.id)}" aria-label="סימון" style="margin-inline-end:6px">` : ''}<div class="h-body"><div class="h-desc">${esc(t.note || t.cat || 'תנועה')}</div><div class="h-meta">${dBoth(effDate(t))} · ${esc(bankOf(t))}${t.cat ? ' · ' + esc(t.cat) : ''}</div>
+    return `<div class="hist-item"${c.k === 'none' ? ' style="opacity:.6"' : ''}>${ed ? `<input type="checkbox" data-mzc-sel="${esc(t.id)}" aria-label="סימון" style="margin-inline-end:6px">` : ''}<div class="h-body"><div class="h-desc">${esc(t.note || t.cat || 'תנועה')}</div><div class="h-meta">${dBoth(effDate(t))} · ${esc(bankOf(t))}${t.cat ? ' · ' + esc(t.cat) : ''}${mzCls.nb ? ' · 🙈 לא נספר בתקציב' : ''}</div>
     <div class="h-meta" style="${c.k ? '' : 'color:#B26A00;font-weight:700'}">${esc(mzClsLabel(c))}</div>
     ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${(inc ? MZ_BTN_INC : MZ_BTN_EXP).map(([k, l]) => `<button class="btn ${c.k === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-mzc="${k}:${esc(t.id)}">${l}</button>`).join('')}<button class="btn btn-sec btn-sm" data-mzc="lim:${esc(t.id)}">✂️ רק חלק מהסכום</button>${c.src === 'tx' || c.src === 'rule' ? `<button class="btn btn-sec btn-sm" data-mzc="clear:${esc(t.id)}">↩ ביטול</button>` : ''}</div>` : ''}</div>
     <div class="h-right"><div class="h-amt ${inc ? 'inc' : 'pay'}">${inc ? '+' : '-'}${fmt(t.amount)}</div></div></div>`; }).join('')}</div>${rows.length > 300 ? `<p class="mut">מוצגות 300 מתוך ${rows.length}. אפשר לצמצם בחיפוש.</p>` : ''}` : `<div class="empty"><div class="empty-icon">✅</div><div class="empty-txt">${mzCls.f === 'pend' ? 'כל התנועות שויכו' : 'אין תנועות תואמות'}</div></div>`}
@@ -1930,7 +1936,7 @@ function mzClsSet(ids, k, extra = {}) {
   const m = mz(); let rules = false;
   for (const t of txs) {
     const key = normNote(t.note);
-    if (mzCls.scope === 'name' && key) {
+    if (mzCls.scope === 'name' && key && !mzNbTx(t)) {
       m.trules = m.trules || []; const i = m.trules.findIndex(r => normNote(r.key) === key), r = { id: i >= 0 ? m.trules[i].id : uid(), key, tithe: k, ...(extra.lim ? { lim: extra.lim } : {}), ...(extra.same ? { same: extra.same } : {}) };
       if (i >= 0) m.trules[i] = r; else m.trules.push(r); rules = true;
       if (t.tithe) put('tx', { ...t, tithe: undefined, titheLim: undefined, titheSame: undefined });
@@ -1961,10 +1967,10 @@ function mzLimModal(ids) {
 // תנועות בנק שנספרות במעשרות: לפי התנועה (tx.tithe), הכלל (rules[].tithe), הקטגוריה (settings.maaser.cats), ואחרת ברירת המחדל: כל הכנסה חייבת במעשרות וכל הוצאה רגילה. 'none' מוציא מהספירה. רישום ידני באותו סכום ובטווח 3 ימים נחשב אותה תנועה, ולא נספר פעמיים
 function mzBank() {
   const cats = mz().cats || {}, rl = ruleList(), tr = mzTRules(), out = [];
-  const from = mzRanges(mz()), manual = S.data.tithes.filter(e => !mzOffImp(e, from)).map(e => ({ type: e.type, amt: +e.amount, rd: MH.isoRD(e.date), used: false }));
+  const from = mzRanges(mz()), manual = S.data.tithes.filter(e => !e.pend && !e.skip && !mzOffImp(e, from)).map(e => ({ type: e.type, amt: +e.amount, rd: MH.isoRD(e.date), used: false }));
   const nb = nbCats();
-  for (const t of live('tx')) { // live כבר מוציא תנועות שלא נספרות בתקציב (העברות, כפילויות, "לא נספרת"), וכאן גם קטגוריות "לא קשור"
-    if (nb.includes(t.cat) || !mzTxIn(effDate(t), from)) continue; // בתקופה בלי תנועות חשבון: רק נתונים מיובאים או ידניים
+  for (const t of [...live('tx'), ...S.data.tx.filter(x => mzNbTx(x) && x.tithe)]) { // live כבר מוציא תנועות שלא נספרות בתקציב (העברות, כפילויות, "לא נספרת"), וכאן גם קטגוריות "לא קשור"
+    if (((nb.includes(t.cat) || t.nb) && !(mzNbTx(t) && t.tithe)) || !mzTxIn(effDate(t), from)) continue; // בתקופה בלי תנועות חשבון: רק נתונים מיובאים או ידניים
     const c = mzClassOf(t, tr, rl, cats), k = c.k, amt = mzLimAmt(+t.amount, c.lim), type = k === 'income' ? 'income' : 'payment';
     if (!MZ_CLASSES[k] || !(amt > 0) || (k === 'income') !== (t.type === 'income')) continue; // 'none' ואי-התאמה בין סוג התנועה לסיווג מוחרגים
     const date = effDate(t), rd = MH.isoRD(date), dup = manual.find(m => !m.used && m.type === type && Math.abs(m.amt - amt) < 0.005 && Math.abs(m.rd - rd) <= 3);
@@ -2244,6 +2250,7 @@ function bindMaaser() {
   const R = $('#app'), N = () => mz().notif;
   R.querySelectorAll('[data-mzc-f]').forEach(b => b.onclick = () => { mzCls.f = b.dataset.mzcF; render(); });
   R.querySelectorAll('[data-mzc-t]').forEach(b => b.onclick = () => { mzCls.ty = b.dataset.mzcT; render(); });
+  R.querySelectorAll('[data-mzc-nb]').forEach(b => b.onclick = () => { mzCls.nb = b.dataset.mzcNb === '1'; render(); });
   $('#mzc-q')?.addEventListener('change', e => { mzCls.q = e.target.value; render(); });
   R.querySelectorAll('[name=mzc-sc]').forEach(r => r.onchange = () => { mzCls.scope = r.value; });
   const mzcSel = () => [...R.querySelectorAll('[data-mzc-sel]:checked')].map(x => x.dataset.mzcSel);
