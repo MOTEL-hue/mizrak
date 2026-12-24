@@ -768,7 +768,8 @@ async function syncLoad() {
 }
 setInterval(() => { if (tab === 'txs' && !document.hidden && (!SYNC || SYNC.status === 'running' || SYNC.pending)) syncLoad(); }, 3000);
 setInterval(() => { if (tab === 'txs' && !document.hidden) syncLoad(); }, 15000);
-const when = iso => iso ? new Date(iso).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '';
+// תאריך ושעה של סנכרון: התאריך העברי (העיקר) והלועזי לידו, והשעה
+const when = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'), day = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; return `${dBoth(day)} · ${p(d.getHours())}:${p(d.getMinutes())}`; };
 function syncCard() {
   const j = SYNC; let line;
   if (!j) line = 'טוען...';
@@ -782,7 +783,9 @@ function syncCard() {
   const pr = j && j.status === 'running' ? j.progress : null;
   const bar = pr ? `<div class="bar" style="margin:8px 0"><i style="width:${+pr.percent || 0}%"></i></div><p><b>${+pr.percent || 0}%</b> · ${esc(pr.text || '')}</p><ul style="list-style:none;padding:0;margin:0">${(pr.steps || []).map(s => `<li>${{ done: '✅', error: '❌', running: '⏳', waiting: '⏸️' }[s.status] || '⏸️'} ${esc(s.name)}${s.detail ? ' <span class="mut">· ' + esc(s.detail) + '</span>' : ''}</li>`).join('')}</ul>` : '';
   const busy = j && (j.status === 'running' || j.pending);
-  return `<div class="card" id="sync-card"><h2>🔄 סנכרון עם הבנקים</h2><p>${line}</p>${bar}${canEdit() ? `<p><button class="b" id="sync-now" ${busy ? 'disabled' : ''}>סנכרן עכשיו</button></p>` : ''}<p class="mut">מזרק פועלת ברקע במחשב שלך ומסנכרנת לבד כל ${j ? j.auto_hours : 6} שעות, כל עוד המחשב דלוק. אין צורך לפתוח אותה.</p></div>`;
+  return `<div class="card" id="sync-card"><h2>🔄 סנכרון עם הבנקים</h2><p>${line}</p>${bar}${canEdit() ? `<p><button class="b" id="sync-now" ${busy ? 'disabled' : ''}>סנכרן עכשיו</button></p>` : ''}<p class="mut">מזרק פועלת ברקע במחשב שלך ומסנכרנת לבד כל ${j ? j.auto_hours : 6} שעות, כל עוד המחשב דלוק. אין צורך לפתוח אותה.</p>
+  ${j && (j.mizrak_version || j.last_seen) ? `<p class="mut" style="font-size:.85em">${j.mizrak_version ? `גרסת מזרק במחשב: <b>${esc(j.mizrak_version)}</b>` : 'גרסת מזרק במחשב: ישנה, לפני שהיא מדווחת את הגרסה'}${j.last_seen ? ` · נראתה לאחרונה: ${when(j.last_seen)}` : ''}${j.run_finished_at ? ` · משיכה אחרונה מהבנק: ${when(j.run_finished_at)}` : ''}</p>` : ''}
+  ${canEdit() ? `<p style="margin-top:6px"><button class="b sec" id="sync-names" ${busy ? 'disabled' : ''}>📛 השלמת שמות בהעברות פאג"י ישנות</button> <span class="mut" style="font-size:.8em">${j && j.request_mode === 'pagi-names' ? 'הבקשה נשלחה, מזרק יריץ אותה בקרוב' : 'סריקה אחת אחורה בפאג"י, עד שמונה חודשים, כדי להוסיף את שם המקבל להעברות שאין להן שם'}</span></p>` : ''}</div>`;
 }
 async function syncSend(mode) {
   try {
@@ -1577,6 +1580,7 @@ function bindTxs() {
   const R = $('#app'), again = () => { txf.limit = 100; render(); };
   if (!SYNC) syncLoad();
   $('#sync-now')?.addEventListener('click', syncNow);
+  $('#sync-names')?.addEventListener('click', async () => { if (!await mzConfirm('לסרוק בפאג"י עד שמונה חודשים אחורה כדי להוסיף שמות מקבלים להעברות ישנות? זה לוקח כמה דקות, והמחשב צריך להיות דלוק.')) return; syncSend('pagi-names'); });
   $('#bf-open')?.addEventListener('click', bankImport);
   $('#bk-hide')?.addEventListener('click', () => { const h = hiddenBanks(); S.settings.hiddenBanks = h.includes(txf.bank) ? h.filter(x => x !== txf.bank) : [...h, txf.bank]; save(); render(); });
   $('#tr-open')?.addEventListener('click', transfers);
