@@ -1798,7 +1798,7 @@ const mzStrict = () => mz().strict !== false; // ברירת מחדל: תנועה
 const mzTRules = () => (mz().trules || []).map(r => ({ ...r, nk: normNote(r.key) })).filter(r => r.nk && r.tithe).sort((a, b) => b.nk.length - a.nk.length);
 // איך תנועת בנק נספרת: לפי התנועה, כלל מעשרות לפי שם, כלל סיווג, סעיף, ובלי מצב "רק מה שהוגדר" גם ברירת המחדל הישנה
 function mzClassOf(t, tr = mzTRules(), rl = ruleList(), cats = mz().cats || {}) {
-  const n = normNote(t.note), x = tr.find(q => n.includes(q.nk)), r = rl.find(q => n.includes(q.nk));
+  const n = normNote(t.note), x = tr.find(q => n.includes(q.nk) && (!q.from || effDate(t) >= q.from)), r = rl.find(q => n.includes(q.nk));
   if (t.tithe) return { k: t.tithe, lim: t.titheLim || null, same: t.titheSame || '', src: 'tx' };
   if (x) return { k: x.tithe, lim: x.lim || null, same: x.same || '', src: 'rule', rule: x };
   if (r && r.tithe) return { k: r.tithe, lim: null, same: '', src: 'crule' };
@@ -1858,6 +1858,7 @@ function mzClsView() {
   <div class="chip-row" style="margin-top:6px">${chip(!mzCls.nb, 'data-mzc-nb="0"', 'תנועות רגילות')}${chip(mzCls.nb, 'data-mzc-nb="1"', `🙈 מסעיפים שלא נספרים בתקציב (${nbAll.length})`)}</div>
   ${mzCls.nb ? '<p class="mut" style="font-size:.8em">אלה תנועות שבתקציב שמת בסעיף "לא נספר", כמו "שונות", הלוואות, הגמ"ח והעברות בין חשבונות. כאן הן נספרות במעשרות רק אם תשייך כל אחת בנפרד, ולא לפי שם קבוע.</p>' : ''}
   <div class="chip-row" style="margin-top:6px">${chip(mzCls.ty === 'all', 'data-mzc-t="all"', 'הכנסות והוצאות')}${chip(mzCls.ty === 'inc', 'data-mzc-t="inc"', '💰 הכנסות')}${chip(mzCls.ty === 'exp', 'data-mzc-t="exp"', '💸 הוצאות')}</div>
+  ${ed ? `<div class="mz-row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><button class="btn btn-pri btn-sm" data-mzr-new="1">📏 כלל חדש לפי השם בבנק</button>${(mz().trules || []).length ? `<button class="btn btn-sec btn-sm" data-mzr-go="1">הכללים שלי (${(mz().trules || []).length})</button>` : ''}<span class="mut" style="font-size:.8em">כלל משייך לבד כל תנועה בשם הזה, גם ישנה וגם חדשה</span></div>` : ''}
   <input class="form-input" id="mzc-q" placeholder="חיפוש לפי שם או סעיף" value="${esc(mzCls.q)}" style="margin:8px 0">
   ${ed && !mzCls.nb ? `<div class="mz-row" style="gap:10px;flex-wrap:wrap"><b style="font-size:.85em">כל בחירה נשמרת:</b><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="tx" ${mzCls.scope === 'tx' ? 'checked' : ''}> רק לתנועה הזו</label><label style="font-size:.85em"><input type="radio" name="mzc-sc" value="name" ${mzCls.scope === 'name' ? 'checked' : ''}> לכל התנועות בשם הזה, גם בעתיד</label></div>` : ''}</div>
   ${!mzCls.nb ? mzSugCard(ed) : ''}
@@ -1865,7 +1866,7 @@ function mzClsView() {
   ${rows.length ? `<div class="hist-list">${rows.slice(0, 300).map(({ t, c }) => { const inc = t.type === 'income';
     return `<div class="hist-item"${c.k === 'none' ? ' style="opacity:.6"' : ''}>${ed ? `<input type="checkbox" data-mzc-sel="${esc(t.id)}" aria-label="סימון" style="margin-inline-end:6px">` : ''}<div class="h-body"><div class="h-desc">${esc(t.note || t.cat || 'תנועה')}</div><div class="h-meta">${dBoth(effDate(t))} · ${esc(bankOf(t))}${t.cat ? ' · ' + esc(t.cat) : ''}${mzCls.nb ? ' · 🙈 לא נספר בתקציב' : ''}</div>
     <div class="h-meta" style="${c.k ? '' : 'color:#B26A00;font-weight:700'}">${esc(mzClsLabel(c))}</div>
-    ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${(inc ? MZ_BTN_INC : MZ_BTN_EXP).map(([k, l]) => `<button class="btn ${c.k === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-mzc="${k}:${esc(t.id)}">${l}</button>`).join('')}<button class="btn btn-sec btn-sm" data-mzc="lim:${esc(t.id)}">✂️ רק חלק מהסכום</button>${c.src === 'tx' || c.src === 'rule' ? `<button class="btn btn-sec btn-sm" data-mzc="clear:${esc(t.id)}">↩ ביטול</button>` : ''}</div>` : ''}</div>
+    ${ed ? `<div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${(inc ? MZ_BTN_INC : MZ_BTN_EXP).map(([k, l]) => `<button class="btn ${c.k === k ? 'btn-pri' : 'btn-sec'} btn-sm" data-mzc="${k}:${esc(t.id)}">${l}</button>`).join('')}<button class="btn btn-sec btn-sm" data-mzc="lim:${esc(t.id)}">✂️ רק חלק מהסכום</button>${!mzCls.nb ? `<button class="btn btn-sec btn-sm" data-mzr-from="${esc(t.id)}">📏 כלל לשם הזה</button>` : ''}${c.src === 'tx' || c.src === 'rule' ? `<button class="btn btn-sec btn-sm" data-mzc="clear:${esc(t.id)}">↩ ביטול</button>` : ''}</div>` : ''}</div>
     <div class="h-right"><div class="h-amt ${inc ? 'inc' : 'pay'}">${inc ? '+' : '-'}${fmt(t.amount)}</div></div></div>`; }).join('')}</div>${rows.length > 300 ? `<p class="mut">מוצגות 300 מתוך ${rows.length}. אפשר לצמצם בחיפוש.</p>` : ''}` : `<div class="empty"><div class="empty-icon">✅</div><div class="empty-txt">${mzCls.f === 'pend' ? 'כל התנועות שויכו' : 'אין תנועות תואמות'}</div></div>`}
   ${ed && rows.length ? `<div class="card" style="position:sticky;bottom:0;z-index:2"><b>לתנועות שסימנתי (<span id="mzc-n">0</span>):</b><div class="mz-row" style="gap:4px;flex-wrap:wrap;margin-top:4px">${[['income', '💰 הכנסה למעשר'], ['payment', '🕊️ תרומה'], ['payRec', '🔁 תרומה קבועה'], ['biz', '🎨 כלולה בעסק'], ['same', '🔗 אותו דבר כמו…'], ['none', '🚫 לא נספרת'], ['lim', '✂️ רק חלק מהסכום']].map(([k, l]) => `<button class="btn btn-sec btn-sm" data-mzc-bulk="${k}">${l}</button>`).join('')}</div></div>` : ''}
   ${mzTRulesCard()}`;
@@ -1999,9 +2000,67 @@ function mzImpSet(ids, k) {
     else put('tithes', { ...e, pend: undefined, skip: k === 'count' ? undefined : k }); });
   mzSnap(); return n;
 }
+// <mz-rule> כלל לפי שם בבנק: כותבים מילים מהשם בבנק, רואים מה הכלל תופס, ורק אז שומרים.
+// הכלל חל על כל התנועות בשם הזה, גם הישנות וגם החדשות (או רק מתאריך מסוים). תנועה ששויכה אחת אחת נשארת כמו שהיא,
+// אלא אם בוחרים להחיל עליה את הכלל, ואז השיוך הקודם נשמר בכלל ומוחזר כשמוחקים אותו
+const MZ_RULE_KS = [['income', '💰 הכנסה למעשר'], ['payment', '🕊️ תרומה'], ['payRec', '🔁 תרומה קבועה'], ['biz', '🎨 כלולה בעסק'], ['none', '🚫 לא נספרת']];
+function mzRulePreview(text, k, from, id) {
+  const key = normNote(text), nb = nbCats(), tr = mzTRules().filter(r => r.id !== id), out = { key, hit: [], own: [], other: [], wrong: [], nbN: 0, sum: 0 };
+  if (key.length < 2) return out;
+  const L = new Set(live('tx'));
+  for (const t of S.data.tx.filter(x => !x.del && +x.amount > 0)) {
+    if (!normNote(t.note).includes(key) || (from && effDate(t) < from)) continue;
+    if (nb.includes(t.cat) || t.nb || !L.has(t)) { out.nbN++; continue; } // תנועה שלא נספרת בתקציב: כלל לפי שם לא חל עליה
+    if (t.tithe) { out.own.push(t); continue; }
+    const o = tr.find(q => key.length < q.nk.length && normNote(t.note).includes(q.nk) && (!q.from || effDate(t) >= q.from)); if (o) { out.other.push({ t, r: o }); continue; }
+    if ((k === 'income') !== (t.type === 'income') && MZ_CLASSES[k]) { out.wrong.push(t); continue; } // הכנסה בכלל של תרומה, או להפך: לא נספרת
+    out.hit.push(t); out.sum += +t.amount;
+  }
+  return out;
+}
+function mzRuleSave({ text, k, from, take, id }) {
+  const p = mzRulePreview(text, k, from, id), m = mz(); m.trules = m.trules || [];
+  const old = id ? m.trules.find(r => r.id === id) : m.trules.find(r => normNote(r.key) === p.key);
+  const prev = { ...((old && old.prev) || {}) };
+  if (take) p.own.forEach(t => { prev[t.id] = { tithe: t.tithe, titheLim: t.titheLim, titheSame: t.titheSame }; put('tx', { ...t, tithe: undefined, titheLim: undefined, titheSame: undefined }); });
+  const r = { id: old ? old.id : uid(), key: String(text).trim(), tithe: k, ...(from ? { from } : {}), ...(Object.keys(prev).length ? { prev } : {}), made: (old && old.made) || today() };
+  if (old) m.trules[m.trules.indexOf(old)] = r; else m.trules.push(r);
+  save(); mzSnap(); return r;
+}
+// מחיקת כלל: תנועות שהכלל לקח מהן שיוך אישי מקבלות אותו בחזרה (אם לא שויכו מחדש בינתיים)
+function mzRuleDel(id) {
+  const m = mz(), r = (m.trules || []).find(x => x.id === id); if (!r) return;
+  Object.entries(r.prev || {}).forEach(([tid, v]) => { const t = S.data.tx.find(x => x.id === tid); if (t && !t.tithe) put('tx', { ...t, ...v }); });
+  m.trules = m.trules.filter(x => x.id !== id); save(); mzSnap();
+}
+function mzRuleModal(id, preset = '') {
+  const r = id ? (mz().trules || []).find(x => x.id === id) : null;
+  const m = modal(`<h2>📏 ${r ? 'עריכת כלל' : 'כלל לפי השם בבנק'}</h2><p class="mut">כל תנועה בבנק שהשם שלה מכיל את המילים האלה תקבל את ההגדרה לבד, גם תנועות ישנות וגם חדשות שייכנסו. לא צריך לשייך אותן אחת אחת.</p>
+    <label for="ru-t">מה כתוב בשם בבנק (חלק מהשם מספיק)</label><input id="ru-t" class="form-input" value="${esc(r ? r.key : preset)}" placeholder="למשל: ערבים">
+    <label for="ru-k">מה זה</label><select id="ru-k">${MZ_RULE_KS.map(([k, l]) => `<option value="${k}" ${r && r.tithe === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label for="ru-f">מאיזה תאריך (ריק = גם כל מה שכבר נכנס)</label><input id="ru-f" type="date" value="${esc((r && r.from) || '')}">
+    <div id="ru-p" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:10px"><button class="b" id="ru-ok">שמירת הכלל</button><button class="b sec" id="ru-no">ביטול</button></div>`);
+  const val = () => ({ text: m.querySelector('#ru-t').value, k: m.querySelector('#ru-k').value, from: m.querySelector('#ru-f').value, take: !!m.querySelector('#ru-take')?.checked, id: r && r.id });
+  const draw = () => { const v = val(), p = mzRulePreview(v.text, v.k, v.from, v.id), take = m.querySelector('#ru-take')?.checked;
+    if (p.key.length < 2) { m.querySelector('#ru-p').innerHTML = '<p class="mut">כותבים לפחות שתי אותיות.</p>'; return; }
+    const list = ts => `<div class="scroll" style="max-height:28vh"><table>${ts.slice(0, 100).map(t => `<tr><td>${dBoth(effDate(t))}</td><td>${esc(t.note || '')}</td><td>${t.type === 'income' ? '+' : '-'}${fmt(t.amount)}</td></tr>`).join('')}</table></div>`;
+    m.querySelector('#ru-p').innerHTML = `<b>הכלל יתפוס ${p.hit.length} תנועות${p.hit.length ? ` (${fmt(mzR2(p.sum))})` : ''}</b>${p.hit.length ? list(p.hit) : ''}
+      ${p.own.length ? `<p style="margin:6px 0 2px">${p.own.length} תנועות בשם הזה כבר שויכו אחת אחת, ויישארו כמו שהן.</p><label style="font-size:.85em"><input type="checkbox" id="ru-take" ${take ? 'checked' : ''}> להחיל עליהן את הכלל (השיוך הקודם נשמר, וחוזר אם תמחק את הכלל)</label>` : ''}
+      ${p.other.length ? `<p class="mut" style="font-size:.85em">${p.other.length} תנועות נתפסות בכלל מדויק יותר ("${esc(p.other[0].r.key)}"), והוא ימשיך לקבוע.</p>` : ''}
+      ${p.wrong.length ? `<p class="mut" style="font-size:.85em">${p.wrong.length} תנועות הן ${v.k === 'income' ? 'הוצאות' : 'הכנסות'}, ולכן הכלל לא יספור אותן.</p>` : ''}
+      ${p.nbN ? `<p class="mut" style="font-size:.85em">${p.nbN} תנועות בשם הזה הן מסעיפים שלא נספרים בתקציב, וכלל לא חל עליהן. אותן משייכים אחת אחת.</p>` : ''}`;
+    m.querySelector('#ru-take')?.addEventListener('change', draw); };
+  ['#ru-t', '#ru-f'].forEach(s => m.querySelector(s).oninput = draw); m.querySelector('#ru-k').onchange = draw;
+  m.querySelector('#ru-no').onclick = () => m.remove();
+  m.querySelector('#ru-ok').onclick = () => { const v = val(); if (normNote(v.text).length < 2) return toast('כותבים מה כתוב בשם בבנק'); mzRuleSave(v); m.remove(); render(); toast('הכלל נשמר. אפשר למחוק אותו בכל רגע'); };
+  draw();
+}
+// </mz-rule>
 function mzTRulesCard() {
   const rs = mz().trules || []; if (!rs.length) return '';
-  return `<div class="card"><h3 style="margin-top:0">שמות קבועים</h3><p class="mut">תנועה שהשם שלה מכיל את המילים האלה מקבלת את ההגדרה לבד.</p><div class="scroll"><table><tr><th>שם</th><th>מה זה</th><th></th></tr>${rs.map(r => `<tr><td>${esc(r.key)}</td><td>${esc(mzClsLabel({ k: r.tithe, lim: r.lim, same: r.same }))}</td><td>${canEdit() ? `<button class="b red" data-mzc-rdel="${esc(r.id)}">מחיקה</button>` : ''}</td></tr>`).join('')}</table></div></div>`;
+  const n = r => S.data.tx.filter(t => !t.del && !t.tithe && normNote(t.note).includes(normNote(r.key)) && (!r.from || effDate(t) >= r.from)).length;
+  return `<div class="card" id="mz-rules"><h3 style="margin-top:0">📏 כללים לפי השם בבנק (${rs.length})</h3><p class="mut">תנועה שהשם שלה בבנק מכיל את המילים האלה מקבלת את ההגדרה לבד, גם בעתיד. מחיקת כלל מחזירה את התנועות שלו לשיוך.</p>${canEdit() ? '<button class="btn btn-pri btn-sm" data-mzr-new="1">➕ כלל חדש</button>' : ''}<div class="scroll"><table><tr><th>מה כתוב בבנק</th><th>מה זה</th><th>תנועות</th><th></th></tr>${rs.map(r => `<tr><td>${esc(r.key)}${r.from ? `<div class="mut" style="font-size:.8em">מ־${dBoth(r.from)}</div>` : ''}</td><td>${esc(mzClsLabel({ k: r.tithe, lim: r.lim, same: r.same }))}</td><td>${n(r)}</td><td>${canEdit() ? `<button class="b sec" data-mzr-ed="${esc(r.id)}">✏️ עריכה</button> <button class="b red" data-mzc-rdel="${esc(r.id)}">מחיקה</button>` : ''}</td></tr>`).join('')}</table></div></div>`;
 }
 // שמירת הגדרה: לתנועות עצמן, או כשם קבוע שחל על כל התנועות בשם הזה (גם בעתיד)
 function mzClsSet(ids, k, extra = {}) {
@@ -2335,7 +2394,7 @@ function bindMaaser() {
     if (k === 'clear') {
       const t = S.data.tx.find(x => x.id === ids[0]); if (!t) return; const c = mzClassOf(t);
       if (c.src === 'tx') put('tx', { ...t, tithe: undefined, titheLim: undefined, titheSame: undefined });
-      else if (c.src === 'rule') { if (!await mzConfirm(`למחוק את השם הקבוע "${c.rule.key}"? כל התנועות בשם הזה יחזרו לרשימת השיוך.`)) return; mz().trules = (mz().trules || []).filter(r => r.id !== c.rule.id); save(); }
+      else if (c.src === 'rule') { if (!await mzConfirm(`למחוק את הכלל "${c.rule.key}"? כל התנועות בשם הזה יחזרו לרשימת השיוך.`)) return; mzRuleDel(c.rule.id); }
       mzSnap(); render(); return;
     }
     mzClsSet(ids, k); render(); toast((MZ_CLASSES[k] || MZ_SKIP[k]) + (ids.length > 1 ? ` (${ids.length} תנועות)` : '') + (mzCls.scope === 'name' ? ', לכל התנועות בשם הזה' : ''));
@@ -2356,7 +2415,11 @@ function bindMaaser() {
   R.querySelectorAll('[data-mzs-all]').forEach(b => b.onclick = async () => { const g = mzSuggest().filter(s => s.kind === b.dataset.mzsAll && s.sure); if (!g.length) return; if (!await mzConfirm(`לאשר ${g.length} הצעות בטוחות?`)) return; const n = mzSugApply(g); render(); toast(`אושרו ${n} הצעות`); });
   R.querySelectorAll('[data-mzi-bulk]').forEach(b => b.onclick = () => mziAct(mziSel(), b.dataset.mziBulk));
   R.querySelectorAll('[data-mzr-edit]').forEach(b => b.onclick = () => mzRecEdit(b.dataset.mzrEdit));
-  R.querySelectorAll('[data-mzc-rdel]').forEach(b => b.onclick = async () => { if (!await mzConfirm('למחוק את השם הקבוע? התנועות בשם הזה יחזרו לרשימת השיוך.')) return; mz().trules = (mz().trules || []).filter(r => r.id !== b.dataset.mzcRdel); save(); mzSnap(); render(); });
+  R.querySelectorAll('[data-mzc-rdel]').forEach(b => b.onclick = async () => { if (!await mzConfirm('למחוק את הכלל? התנועות בשם הזה יחזרו לרשימת השיוך.')) return; mzRuleDel(b.dataset.mzcRdel); render(); });
+  R.querySelectorAll('[data-mzr-new]').forEach(b => b.onclick = () => mzRuleModal());
+  R.querySelectorAll('[data-mzr-ed]').forEach(b => b.onclick = () => mzRuleModal(b.dataset.mzrEd));
+  R.querySelectorAll('[data-mzr-from]').forEach(b => b.onclick = () => { const t = S.data.tx.find(x => x.id === b.dataset.mzrFrom); mzRuleModal(null, t ? normNote(t.note) : ''); });
+  $('[data-mzr-go]') && ($('[data-mzr-go]').onclick = () => $('#mz-rules')?.scrollIntoView({ behavior: 'smooth' }));
   $('#mz-strict')?.addEventListener('change', e => { mz().strict = e.target.checked; save(); mzSnap(); render(); });
   $('#mz-bizc')?.addEventListener('change', e => { mz().bizCount = e.target.checked; save(); mzSnap(); render(); });
   $('#mz-bizf')?.addEventListener('change', e => { mz().bizFrom = e.target.value || ''; save(); mzSnap(); render(); });
