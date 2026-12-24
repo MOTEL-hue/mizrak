@@ -1,3 +1,4 @@
+import { app } from 'electron';
 import { isScrapeRunning, scrapeAndUpdateOutputVendors } from '@/backend';
 import { getConfig } from '@/backend/configManager/configManager';
 import { BudgetTrackingEventEmitter, EventNames } from '@/backend/eventEmitters/EventEmitter';
@@ -12,6 +13,10 @@ import { notifyProblem } from '../notify';
 import { summarizeFailures } from './bridgeFormat';
 import { ProgressTracker } from './syncProgress';
 import { syncDocs } from './budgetDocs/docSyncClient';
+import { refreshLivePage } from './budgetDocs/livePage';
+import { backupBeforePagiNames } from './budgetDocs/docBackup';
+import { setTransferProbeWide } from './import/pagiTransferProbe';
+import { autoPullDue } from './bridgeFormat';
 import { BOI_RATES_URLS } from './budgetDocs/rates';
 import { isMortgageForced, markMortgageOk, markMortgageTry, shouldReadMortgage } from './import/mortgageSchedule';
 import { logAppEvent } from '/@/logging/operationLogger';
@@ -26,6 +31,11 @@ let busy = false;
 // וגורם לסריקה שנייה מיד אחריה (למשל אחרי שישראכרט כבר סומן ב-V).
 let lastAppRunEnd = 0;
 const RECENT_RUN_MS = 45 * 60 * 1000;
+// דף התקציב העדכני מהאתר נבדק פעם בשש שעות (ובהפעלה הראשונה)
+const LIVE_PAGE_MS = 6 * 60 * 60 * 1000;
+let lastLiveCheck = 0;
+// השלמת שמות בפאג"י: סריקה אחת אחורה עד כ-8 חודשים
+const PAGI_NAMES_DAYS = 240;
 
 async function call(base: string, token: string, path: string, body?: unknown) {
   return fetch(`${base}/budget/api/${path}`, {
@@ -119,33 +129,51 @@ export async function budgetTick() {
   const token = budget.options.token;
 
   try {
-    const poll = await call(base, token, 'sync-poll');
+    const poll = await call(base, token, `sync-poll?v=${encodeURIComponent(app.getVersion())}`);
     if (!poll.ok) return;
     await syncDocs(base, token).catch((e) =>
       logAppEvent('BUDGET_DOCS_SYNC_FAILED', { errorMessage: (e as Error).message }),
     );
+    if (Date.now() - lastLiveCheck > LIVE_PAGE_MS) {
+      lastLiveCheck = Date.now();
+      await refreshLivePage(base, token)
+        .then((r) => r === 'updated' && logAppEvent('BUDGET_LIVE_PAGE_UPDATED'))
+        .catch((e) => logAppEvent('BUDGET_LIVE_PAGE_FAILED', { errorMessage: (e as Error).message }));
+    }
     const {
       pending,
       due,
       rates_due: ratesDue,
       mode,
+      since_run: sinceRun,
     } = (await poll.json()) as {
       pending?: boolean;
       due?: boolean;
       rates_due?: boolean;
       mode?: string;
+      since_run?: number | null;
     };
     if (ratesDue) await pushRates(base, token);
-    if (!pending && !due) return;
-    // סנכרון אוטומטי של האתר ("due") לא רץ כשהתוכנה מגדירה סנכרון אוטומטי משלה, או כשבדיוק הסתיימה סריקה. בקשה ידנית מהאתר ("pending") תמיד רצה
-    if (!pending && due) {
-      const periodicOn = Number(config.scraping.periodicScrapingIntervalHours) > 0;
-      if (periodicOn || Date.now() - lastAppRunEnd < RECENT_RUN_MS) return;
+    // משיכה אוטומטית: לפי מספר השעות שהוגדר בתוכנה (ואם לא הוגדר, לפי האתר), מהמשיכה האחרונה שהאתר מכיר.
+    // לפני כן הטיימר של התוכנה התחיל רק אחרי לחיצה על "הפעל", ולכן אחרי הדלקת המחשב לא הייתה משיכה אוטומטית בכלל.
+    // בקשה ידנית מהאתר ("pending") תמיד רצה.
+    if (!pending) {
+      const hours = Number(config.scraping.periodicScrapingIntervalHours) || 0;
+      if (
+        !autoPullDue({
+          due: !!due,
+          sinceRun,
+          hours,
+          msSinceAppRun: Date.now() - lastAppRunEnd,
+          recentMs: RECENT_RUN_MS,
+        })
+      )
+        return;
     }
 
     busy = true;
     // "סנכרן הכל מחדש": מוחקים את מה שנשמר מהסריקה החלקית, אחרת רק חשבונות שלא הסתיימו נסרקים שוב
-    if (pending && mode === 'all') await clearResume();
+    if (pending && (mode === 'all' || mode === 'pagi-names')) await clearResume();
     // ריק נחשב כאן כמו "לא צוין", ולכן || ולא ??
     // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
     logAppEvent('BUDGET_SYNC_START', { reason: pending ? 'manual' : 'auto', mode: mode || 'failed-only' });
@@ -177,8 +205,25 @@ export async function budgetTick() {
       lastSent = now;
       call(base, token, 'sync-report', { status: 'progress', ...tracker.snapshot() }).catch(() => undefined);
     });
+    const names = pending && mode === 'pagi-names';
+    let runConfig = config;
+    if (names) {
+      // לפני ששמות נוספים לתיאורים של העברות קיימות: עותק של המסמכים המקומיים, כדי שאפשר יהיה לחזור
+      await backupBeforePagiNames().catch((e) =>
+        logAppEvent('BUDGET_PAGI_NAMES_BACKUP_FAILED', { errorMessage: (e as Error).message }),
+      );
+      setTransferProbeWide(true);
+      runConfig = {
+        ...config,
+        scraping: {
+          ...config.scraping,
+          numDaysBack: Math.max(Number(config.scraping.numDaysBack) || 0, PAGI_NAMES_DAYS),
+          accountsToScrape: config.scraping.accountsToScrape.filter((a) => a.key === 'pagi'),
+        },
+      };
+    }
     try {
-      await scrapeAndUpdateOutputVendors(config, events);
+      await scrapeAndUpdateOutputVendors(runConfig, events);
       const mortgageError = await pushMortgages(base, token, config, tracker);
       if (mortgageError) failures.push({ company: 'pagi', message: `משכנתא: ${mortgageError}` });
       const summary = summarizeFailures(failures);
@@ -207,6 +252,7 @@ export async function budgetTick() {
   } finally {
     if (busy) lastAppRunEnd = Date.now();
     busy = false;
+    setTransferProbeWide(false);
   }
 }
 

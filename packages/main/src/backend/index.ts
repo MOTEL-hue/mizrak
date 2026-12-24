@@ -27,6 +27,11 @@ export async function setPeriodicScrapingIfNeeded(config: Config, optionalEventP
 
   stopPeriodicScraping();
 
+  // כשהתוכנה מחוברת לדף התקציב באתר, הגשר ברקע (budgetBridge) מריץ את המשיכה האוטומטית לפי אותו מספר שעות,
+  // לפי הזמן שעבר מהמשיכה האחרונה (גם אחרי שהמחשב כובה והודלק), ומדווח לאתר. טיימר נוסף כאן היה מריץ פעמיים.
+  const budget = config.outputVendors.budget;
+  if (budget?.active && budget.options.token && budget.options.siteUrl) return;
+
   if (hoursInterval) {
     const nextScrapeTime = moment().add(hoursInterval, 'hours').format('YYYY-MM-DD HH:mm');
     logAppEvent('PERIODIC_SCRAPING_ENABLED', {
