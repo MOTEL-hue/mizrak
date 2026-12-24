@@ -1,4 +1,4 @@
-import { budgetDocsAll, budgetDocsBatch, budgetRates } from '#preload';
+import { budgetDocsAll, budgetDocsBatch, budgetLivePage, budgetRates } from '#preload';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Modal } from 'react-bootstrap';
 import CheckForUpdates from '../CheckForUpdates';
@@ -46,6 +46,12 @@ function BudgetPage({ sync }: { sync: ReactNode }) {
       if (m.type === 'budget-diag') {
         // eslint-disable-next-line no-console
         console.info(`BUDGET_FRAME ${(m as { stage?: string }).stage}: ${(m as { detail?: string }).detail}`);
+        return;
+      }
+      if (m.type === 'budget-live-req') {
+        // הדף שבמסגרת שואל אם יש דף עדכני מהאתר. אין? הוא טוען את הדף שהגיע עם הגרסה
+        const live = await budgetLivePage().catch(() => null);
+        frame.current?.contentWindow?.postMessage({ type: 'budget-live-reply', ...(live ?? {}) }, '*');
         return;
       }
       if (m.type === 'budget-update') setUpdateOpen(true);

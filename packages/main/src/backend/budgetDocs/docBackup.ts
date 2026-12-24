@@ -24,3 +24,13 @@ export async function backupBudgetDocsIfDue(now = new Date()): Promise<string | 
   );
   return name;
 }
+
+// עותק של המסמכים המקומיים לפני השלמת שמות בהעברות פאג"י ישנות (שינוי של תיאורים קיימים), כדי שאפשר יהיה לחזור.
+// נשמר בתיקיית הגיבויים בשם נפרד, ולא נמחק עם הגיבויים השבועיים.
+export async function backupBeforePagiNames(now = new Date()): Promise<string | undefined> {
+  if (!existsSync(source)) return undefined;
+  await fs.mkdir(folder, { recursive: true });
+  const name = `budget-docs-before-pagi-names-${now.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.encrypt`;
+  await fs.copyFile(source, path.join(folder, name));
+  return name;
+}

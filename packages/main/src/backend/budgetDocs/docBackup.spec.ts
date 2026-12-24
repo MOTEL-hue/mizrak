@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 const { dir } = vi.hoisted(() => ({ dir: `${process.env.TMPDIR ?? '/tmp'}/bk-${process.pid}` }));
 vi.mock('@/app-globals', () => ({ userDataPath: dir }));
 
-import { backupBudgetDocsIfDue } from './docBackup';
+import { backupBeforePagiNames, backupBudgetDocsIfDue } from './docBackup';
 
 describe('backupBudgetDocsIfDue', () => {
   fs.mkdirSync(dir, { recursive: true });
@@ -20,5 +20,10 @@ describe('backupBudgetDocsIfDue', () => {
       await backupBudgetDocsIfDue(new Date(when.getTime() + 8 * 24 * 3600 * 1000 - 1000));
     }
     expect(fs.readdirSync(path.join(dir, 'backups')).length).toBeLessThanOrEqual(8);
+  });
+  it('עותק נפרד לפני השלמת שמות בפאג"י, שלא נמחק עם השבועיים', async () => {
+    const name = await backupBeforePagiNames(new Date('2026-12-24T13:30:00Z'));
+    expect(name).toBe('budget-docs-before-pagi-names-2026-12-24-13-30-00.encrypt');
+    expect(fs.existsSync(path.join(dir, 'backups', name!))).toBe(true);
   });
 });

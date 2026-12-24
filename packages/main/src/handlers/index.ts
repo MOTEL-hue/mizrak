@@ -2,6 +2,7 @@ import { applyBatch, getAll } from '@/backend/budgetDocs/docApi';
 import { getRates } from '@/backend/budgetDocs/rates';
 import { type BatchOp } from '@/backend/budgetDocs/docView';
 import { pullMortgagesInApp, reportAppProgress, reportAppRun } from '@/backend/budgetBridge';
+import { getLivePage } from '@/backend/budgetDocs/livePage';
 import {
   getMortgageSchedule,
   setMortgageOverride,
@@ -80,6 +81,8 @@ const functions: Record<string, Listener> = {
   // דף התקציב שבתוך התוכנה
   budgetDocsAll: () => getAll(),
   budgetRates: () => getRates(),
+  // הדף העדכני מהאתר (אם הורד), כדי שהדף שבתוכנה יהיה כמו באתר בלי לחכות לגרסה חדשה
+  budgetLivePage: () => getLivePage(),
   budgetDocsBatch: (_: unknown, ops: BatchOp[]) => applyBatch(ops),
   // Google Sheets
   getAllUserSpreadsheets: (_: unknown, credentials: Credentials) => getAllSpreadsheets(createClient(credentials)),

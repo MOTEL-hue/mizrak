@@ -36,3 +36,18 @@ export function summarizeFailures(failures: { company: string; message: string }
     .join(' | ')
     .slice(0, 280);
 }
+
+// האם הגיע הזמן למשיכה אוטומטית מהבנקים. hours הוא מספר השעות שהוגדר בתוכנה (0 = לא הוגדר, ואז לפי האתר: due).
+// sinceRun הוא כמה שניות עברו מהמשיכה האחרונה שהאתר מכיר (null = עוד לא הייתה, או אתר ישן שלא מחזיר את זה).
+// משיכה שהסתיימה כרגע מתוך התוכנה (פחות מ-recentMs) דוחה את האוטומטית, כדי שלא תרוץ פעמיים ברצף.
+export function autoPullDue(o: {
+  due: boolean;
+  sinceRun: number | null | undefined;
+  hours: number;
+  msSinceAppRun: number;
+  recentMs: number;
+}): boolean {
+  if (o.msSinceAppRun < o.recentMs) return false;
+  if (o.hours > 0 && typeof o.sinceRun === 'number') return o.sinceRun >= o.hours * 3600;
+  return o.due;
+}

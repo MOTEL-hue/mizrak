@@ -11,6 +11,13 @@ import { clickByText, PORTAL_URL } from './pagiMortgages';
 export const TRANSFER_DIAGNOSTIC_FILE = 'pagi-transfer-diagnostic-7.txt';
 const TRANSACTIONS_URL = `${PORTAL_URL.split('#')[0]}#/Online/OnAccountMngment/OnBalanceTrans/PrivateAccountFlow`;
 const MAX_TRANSFERS = 30;
+// השלמת שמות להעברות ישנות (בקשה מדף התקציב): עוברים על יותר העברות ונותנים לשלב יותר זמן
+let wide = false;
+export const setTransferProbeWide = (on: boolean) => {
+  wide = on;
+};
+const maxTransfers = () => (wide ? 250 : MAX_TRANSFERS);
+const stageMs = () => (wide ? 15 * 60_000 : 110_000);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // פעולה שנתקעת לא תעצור את כל השלב
 const limited = <T>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
@@ -57,7 +64,7 @@ async function markTransferLinks(page: Page) {
         );
         links.slice(0, max).forEach((a, i) => a.setAttribute('data-pagi-transfer', String(i)));
         return Math.min(links.length, max);
-      }, MAX_TRANSFERS),
+      }, maxTransfers()),
       5000,
       'סימון קישורים',
     ).catch(() => 0);
@@ -251,7 +258,7 @@ export async function readPagiTransferDetails(
     }
   };
   try {
-    await Promise.race([work(), sleep(110_000)]);
+    await Promise.race([work(), sleep(stageMs())]);
     cancelled = true;
   } catch (e) {
     log.push(`שגיאה: ${(e as Error).message}`);

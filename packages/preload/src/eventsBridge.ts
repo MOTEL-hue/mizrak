@@ -182,6 +182,16 @@ export async function budgetDocsBatch(ops: unknown[]): Promise<{ ok: boolean; n:
   return electron.ipcRenderer.invoke('budgetDocsBatch', ops);
 }
 
+// דף התקציב העדכני מהאתר, אם התוכנה הורידה אותו (אחרת null, והדף שבגרסה נטען)
+export async function budgetLivePage(): Promise<{
+  js: string;
+  css: string;
+  version: string;
+  fetchedAt: string;
+} | null> {
+  return electron.ipcRenderer.invoke('budgetLivePage');
+}
+
 export async function budgetRates(): Promise<{
   prime: [string, number][];
   fetched: string;

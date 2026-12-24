@@ -149,3 +149,26 @@ async function readXlsxText(file) {
     document.body.classList.toggle('sync-on', syncActive);
   });
 })();
+
+// טעינת דף התקציב: שואלים את התוכנה אם הורד דף עדכני מהאתר. אם כן, הוא נטען (עם העיצוב שלו);
+// אם לא, או שאין תשובה תוך 2 שניות, נטען הדף שהגיע עם הגרסה. הדף נטען פעם אחת בלבד.
+(() => {
+  let loaded = false;
+  const note = (stage, detail) => { try { parent.postMessage({ type: 'budget-diag', stage, detail: String(detail || '').slice(0, 400) }, '*'); } catch (e) { /* אין למי לדווח */ } };
+  const load = (src, from) => {
+    if (loaded) return; loaded = true;
+    const s = document.createElement('script'); s.src = src;
+    s.onerror = () => { if (from === 'live') { note('live-failed', 'טוען את הדף שבגרסה'); const b = document.createElement('script'); b.src = 'budget.js'; document.body.appendChild(b); } };
+    document.body.appendChild(s); note('page', from);
+  };
+  window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (e.source !== parent || !m || m.type !== 'budget-live-reply' || loaded) return;
+    if (typeof m.js === 'string' && m.js.length > 50000) {
+      if (m.css) { const st = document.createElement('style'); st.textContent = m.css; document.head.appendChild(st); }
+      load(URL.createObjectURL(new Blob([m.js], { type: 'text/javascript' })), 'live');
+    } else load('budget.js', 'bundled');
+  });
+  try { parent.postMessage({ type: 'budget-live-req' }, '*'); } catch (e) { /* אין תוכנה סביב */ }
+  setTimeout(() => load('budget.js', 'bundled-timeout'), 2000);
+})();
